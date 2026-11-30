@@ -1,6 +1,8 @@
 import os
 import io
+import json
 import base64
+import unicodedata
 import requests
 import streamlit as st
 import pandas as pd
@@ -34,6 +36,7 @@ RUTA_CREDENCIALES = os.path.join(BASE_DIR, "credenciales.json")
 RUTA_LOGO_DASHBOARD = os.path.join(BASE_DIR, "Logo Creaxxion.png")   # <--- Logo exclusivo del Dashboard
 RUTA_LOGO_ENCABEZADO = os.path.join(BASE_DIR, "logo_encabezado.png")  # <--- Logo exclusivo de reportes Word
 RUTA_PIE_PAGINA = os.path.join(BASE_DIR, "pie_pagina.png")
+RUTA_UMBRALES_SIC = os.path.join(BASE_DIR, "umbrales_sic.json")
 FUENTE_TIPO = "Arial Narrow"
 
 def _obtener_cliente_gspread():
@@ -575,6 +578,10 @@ def cargar_datos_mano_obra(nombre_hoja="MANO DE OBRA"):
 
     return df.sort_values("Orden_Periodo").reset_index(drop=True)
 
+def _normalizar_texto_sic(txt):
+    s = unicodedata.normalize("NFKD", str(txt)).encode("ascii", "ignore").decode("utf-8")
+    return " ".join(s.lower().strip().split())
+
 def _normalizar_encabezado_mes_sic(col):
     meses_full = [
         "ENERO", "FEBRERO", "MARZO", "ABRIL", "MAYO", "JUNIO",
@@ -592,8 +599,11 @@ def _normalizar_encabezado_mes_sic(col):
 def _parsear_valor_numerico_sic(val):
     if pd.isna(val):
         return None
-    s = str(val).strip().replace('%', '').replace(' ', '')
-    if not s or s.upper() in ['NAN', 'NONE', '-', 'N/A', 'S/I', 'SIN INFORMACIÓN']:
+    s = str(val).strip().lower()
+    for suf in ["%", "min", "mins", "minutos", "utm"]:
+        s = s.replace(suf, "")
+    s = s.strip().replace(' ', '')
+    if not s or s.upper() in ['NAN', 'NONE', '-', 'N/A', 'S/I', 'SIN INFORMACIÓN', 'SIN INFORMACION']:
         return None
     if '.' in s and ',' in s:
         s = s.replace('.', '').replace(',', '.') if s.rfind(',') > s.rfind('.') else s.replace(',', '')
@@ -603,6 +613,65 @@ def _parsear_valor_numerico_sic(val):
         return float(s)
     except Exception:
         return None
+
+@st.cache_data(ttl=600)
+def _cargar_umbrales_sic():
+    if os.path.exists(RUTA_UMBRALES_SIC):
+        with open(RUTA_UMBRALES_SIC, "r", encoding="utf-8") as f:
+            return json.load(f)
+    return {"DEFAULT": {"tipo": "MAYOR", "verde": 95.0, "amarillo": 93.0, "rojo_inclusivo": False, "unidad": "%"}}
+
+def _evaluar_kpi_sic(grupo, indicador, valor_raw, umbrales_dict):
+    val = _parsear_valor_numerico_sic(valor_raw)
+    if val is None:
+        return "⚪ Sin dato", "", "Sin regla"
+
+    ind_norm = _normalizar_texto_sic(indicador)
+    grp_norm = _normalizar_texto_sic(grupo)
+
+    # Ordena claves por longitud descendente para priorizar coincidencias más específicas (ej. "Asistencia PMR ARR s/a" antes que "Asistencia PMR")
+    claves_ordenadas = sorted(
+        [k for k in umbrales_dict.keys() if k != "DEFAULT"],
+        key=lambda x: len(x),
+        reverse=True
+    )
+
+    regla = None
+    for k in claves_ordenadas:
+        k_norm = _normalizar_texto_sic(k)
+        if k_norm in ind_norm or ind_norm in k_norm or k_norm in grp_norm:
+            regla = umbrales_dict[k]
+            break
+
+    if regla is None:
+        regla = umbrales_dict.get("DEFAULT", {"tipo": "MAYOR", "verde": 95.0, "amarillo": 93.0, "rojo_inclusivo": False, "unidad": "%"})
+
+    tipo = str(regla.get("tipo", "MAYOR")).upper()
+    verde = float(regla.get("verde", 95.0))
+    amarillo = float(regla.get("amarillo", 93.0))
+    rojo_inc = bool(regla.get("rojo_inclusivo", False))
+    unidad = str(regla.get("unidad", ""))
+
+    estilo_verde = "background-color: rgba(16, 185, 129, 0.28); color: #34D399; font-weight: bold;"
+    estilo_amarillo = "background-color: rgba(245, 158, 11, 0.28); color: #FBBF24; font-weight: bold;"
+    estilo_rojo = "background-color: rgba(239, 68, 68, 0.28); color: #F87171; font-weight: bold;"
+
+    if tipo == "MENOR":
+        meta_txt = f"≤ {verde:g} {unidad}".strip()
+        if val <= verde:
+            return "🟢 Cumple", estilo_verde, meta_txt
+        es_rojo = (val >= amarillo) if rojo_inc else (val > amarillo)
+        if not es_rojo:
+            return "🟡 Alerta", estilo_amarillo, meta_txt
+        return "🔴 Incumple", estilo_rojo, meta_txt
+    else:
+        meta_txt = f"≥ {verde:g} {unidad}".strip()
+        if val >= verde:
+            return "🟢 Cumple", estilo_verde, meta_txt
+        es_rojo = (val <= amarillo) if rojo_inc else (val < amarillo)
+        if not es_rojo:
+            return "🟡 Alerta", estilo_amarillo, meta_txt
+        return "🔴 Incumple", estilo_rojo, meta_txt
 
 @st.cache_data(ttl=600)
 def cargar_datos_niveles_servicio(nombre_hoja="NIVELES DE SERVICIO"):
@@ -1144,11 +1213,12 @@ with tab_resumen_amb:
     with subtab_sic:
         try:
             df_sic, meses_sic = cargar_datos_niveles_servicio("NIVELES DE SERVICIO")
+            umbrales_sic = _cargar_umbrales_sic()
 
             if df_sic.empty or not meses_sic:
                 st.warning("La hoja 'NIVELES DE SERVICIO' se conectó correctamente, pero no se encontraron columnas de meses o registros.")
             else:
-                f_sic1, f_sic2 = st.columns(2)
+                f_sic1, f_sic2, f_sic3 = st.columns(3)
                 with f_sic1:
                     meses_sic_opciones = meses_sic[::-1]
                     mes_sic_sel = st.selectbox(
@@ -1166,6 +1236,13 @@ with tab_resumen_amb:
                         key="grupo_niveles_servicio"
                     )
 
+                with f_sic3:
+                    estado_sic_sel = st.selectbox(
+                        "🚦 Filtrar por Cumplimiento:",
+                        ["TODOS", "🟢 Cumple", "🟡 Alerta", "🔴 Incumple", "⚪ Sin dato"],
+                        key="estado_niveles_servicio"
+                    )
+
                 df_sic_filt = df_sic.copy()
                 if grupo_sic_sel != "TODOS (Consolidado)":
                     df_sic_filt = df_sic_filt[df_sic_filt["GRUPO"] == grupo_sic_sel].copy()
@@ -1173,53 +1250,48 @@ with tab_resumen_amb:
                 cols_vista_sic = [c for c in ["GRUPO", "INDICADOR", mes_sic_sel] if c in df_sic_filt.columns]
                 df_sic_vista = df_sic_filt[cols_vista_sic].copy()
 
-                df_sic_vista["Valor_Num"] = df_sic_vista[mes_sic_sel].apply(_parsear_valor_numerico_sic)
-                con_dato = df_sic_vista[df_sic_vista[mes_sic_sel].astype(str).str.strip().ne("")]
-                es_porcentaje = df_sic_vista[mes_sic_sel].astype(str).str.contains("%", na=False).any()
+                evaluaciones = [
+                    _evaluar_kpi_sic(grp, ind, val, umbrales_sic)
+                    for grp, ind, val in zip(df_sic_vista["GRUPO"], df_sic_vista["INDICADOR"], df_sic_vista[mes_sic_sel])
+                ]
+                df_sic_vista["Meta Verde"] = [e[2] for e in evaluaciones]
+                df_sic_vista["Estado"] = [e[0] for e in evaluaciones]
+                df_sic_vista["_estilo"] = [e[1] for e in evaluaciones]
 
-                st.subheader(f"📊 Resumen Niveles de Servicio — {mes_sic_sel}")
-                s1, s2, s3 = st.columns(3)
-                s1.metric("📋 Total Indicadores", len(df_sic_vista))
-                s2.metric("✅ Indicadores Informados", len(con_dato))
-                if df_sic_vista["Valor_Num"].notna().any():
-                    prom_val = df_sic_vista["Valor_Num"].mean()
-                    sufijo = "%" if es_porcentaje else ""
-                    s3.metric("📈 Promedio General", f"{prom_val:,.2f}{sufijo}".replace(",", "."))
-                else:
-                    s3.metric("🗂️ Grupos Evaluados", df_sic_vista["GRUPO"].nunique())
+                if estado_sic_sel != "TODOS":
+                    df_sic_vista = df_sic_vista[df_sic_vista["Estado"] == estado_sic_sel].copy()
+
+                cant_total = len(df_sic_vista)
+                cant_verde = len(df_sic_vista[df_sic_vista["Estado"] == "🟢 Cumple"])
+                cant_amarillo = len(df_sic_vista[df_sic_vista["Estado"] == "🟡 Alerta"])
+                cant_rojo = len(df_sic_vista[df_sic_vista["Estado"] == "🔴 Incumple"])
+
+                st.subheader(f"📊 Semáforo Niveles de Servicio — {mes_sic_sel}")
+                s1, s2, s3, s4 = st.columns(4)
+                s1.metric("📋 Indicadores Evaluados", cant_total)
+                s2.metric("🟢 Cumplen Meta", cant_verde)
+                s3.metric("🟡 En Alerta", cant_amarillo)
+                s4.metric("🔴 Incumplen", cant_rojo)
 
                 st.divider()
 
-                # Gráfico por Grupo si hay valores numéricos
-                df_num_grupo = df_sic_vista.dropna(subset=["Valor_Num"])
-                if not df_num_grupo.empty and df_num_grupo["GRUPO"].nunique() > 1:
-                    st.subheader(f"📊 Promedio por Grupo ({mes_sic_sel})")
-                    resumen_grupo_sic = (
-                        df_num_grupo.groupby("GRUPO", as_index=False)["Valor_Num"]
-                        .mean()
-                        .sort_values("Valor_Num", ascending=True)
-                    )
-                    fig_sic = px.bar(
-                        resumen_grupo_sic,
-                        x="Valor_Num",
-                        y="GRUPO",
-                        orientation="h",
-                        text_auto=".2f",
-                        color="Valor_Num",
-                        color_continuous_scale="Blues"
-                    )
-                    fig_sic.update_layout(
-                        xaxis_title="Promedio" + (" (%)" if es_porcentaje else ""),
-                        yaxis_title="",
-                        coloraxis_showscale=False,
-                        margin=dict(l=10, r=10, t=20, b=10)
-                    )
-                    st.plotly_chart(fig_sic, use_container_width=True)
-                    st.divider()
-
                 st.subheader(f"📋 Detalle de Indicadores SIC-NS ({mes_sic_sel})")
-                df_sic_tabla = df_sic_vista.drop(columns=["Valor_Num"], errors="ignore")
-                st.dataframe(df_sic_tabla, use_container_width=True, hide_index=True)
+                estilos_lista = df_sic_vista["_estilo"].tolist()
+                df_sic_tabla = df_sic_vista.drop(columns=["_estilo"], errors="ignore").reset_index(drop=True)
+
+                def _pintar_celdas_sic(df_in):
+                    df_styles = pd.DataFrame("", index=df_in.index, columns=df_in.columns)
+                    if mes_sic_sel in df_styles.columns:
+                        df_styles[mes_sic_sel] = estilos_lista
+                    if "Estado" in df_styles.columns:
+                        df_styles["Estado"] = estilos_lista
+                    return df_styles
+
+                st.dataframe(
+                    df_sic_tabla.style.apply(_pintar_celdas_sic, axis=None),
+                    use_container_width=True,
+                    hide_index=True
+                )
 
                 with st.expander("📅 Ver matriz histórica completa (Enero 2024 - Octubre 2026)"):
                     st.dataframe(df_sic_filt, use_container_width=True, hide_index=True)
