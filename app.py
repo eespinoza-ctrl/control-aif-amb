@@ -27,11 +27,12 @@ ID_CORRESPONDENCIA = "17ql7AXNTGxXkzyv7GaFHPNDQiJ57SMBX"  # <--- ID CORRESPONDEN
 ID_RESUMEN_AMB = "10vBXajbTph0M9IDJhbd32-0hRCE12gzWH1QSjFEA26M"          # <--- ID RESUMEN AMB AQUÍ
 
 # ==========================================
-# RUTAS, AUTENTICACIÓN CLOUD/LOCAL Y LOGO
+# RUTAS, AUTENTICACIÓN CLOUD/LOCAL Y LOGOS
 # ==========================================
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 RUTA_CREDENCIALES = os.path.join(BASE_DIR, "credenciales.json")
-RUTA_LOGO_ENCABEZADO = os.path.join(BASE_DIR, "logo_encabezado.png")
+RUTA_LOGO_DASHBOARD = os.path.join(BASE_DIR, "Logo Creaxxion.png")   # <--- Logo exclusivo del Dashboard
+RUTA_LOGO_ENCABEZADO = os.path.join(BASE_DIR, "logo_encabezado.png")  # <--- Logo exclusivo de reportes Word
 RUTA_PIE_PAGINA = os.path.join(BASE_DIR, "pie_pagina.png")
 FUENTE_TIPO = "Arial Narrow"
 
@@ -46,7 +47,7 @@ def _obtener_credenciales_drive():
         return Credentials.from_service_account_info(dict(st.secrets["gcp_service_account"]), scopes=scopes)
     return Credentials.from_service_account_file(RUTA_CREDENCIALES, scopes=scopes)
 
-def mostrar_logo_dashboard(ruta_imagen, ancho_px=110):
+def mostrar_logo_dashboard(ruta_imagen, ancho_px=160):
     if os.path.exists(ruta_imagen):
         with open(ruta_imagen, "rb") as f:
             img_b64 = base64.b64encode(f.read()).decode()
@@ -66,7 +67,7 @@ def mostrar_logo_dashboard(ruta_imagen, ancho_px=110):
             unsafe_allow_html=True
         )
 
-mostrar_logo_dashboard(RUTA_LOGO_ENCABEZADO, ancho_px=110)
+mostrar_logo_dashboard(RUTA_LOGO_DASHBOARD, ancho_px=160)
 
 st.title("✈️ Control AIF AMB")
 
