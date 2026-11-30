@@ -1001,4 +1001,743 @@ with tab_resumen_amb:
                     if mes_mo_sel != "Todos los Meses":
                         tot_mo_gen = df_mo_filt["TOTAL M.O"].sum()
                         tot_mo_cal = df_mo_filt["M.O CALIFICADA"].sum()
-                        tot_mo_sem = df_mo_filt["M.O SEMICAL
+                        tot_mo_sem = df_mo_filt["M.O SEMICALIFICADA"].sum()
+                        tot_mo_noc = df_mo_filt["M.O NO CALIFICADA"].sum()
+                        etiqueta_kpi_mo = f"Total Mensual Consultado ({mes_mo_sel} - {anio_mo_sel} | {entidad_sel})"
+                    else:
+                        ultimo = df_mo_agg.iloc[-1]
+                        tot_mo_gen = ultimo["TOTAL M.O"]
+                        tot_mo_cal = ultimo["M.O CALIFICADA"]
+                        tot_mo_sem = ultimo["M.O SEMICALIFICADA"]
+                        tot_mo_noc = ultimo["M.O NO CALIFICADA"]
+                        etiqueta_kpi_mo = f"Total Último Período Registrado ({ultimo['Periodo']} | {entidad_sel})"
+
+                    st.subheader(f"📊 {etiqueta_kpi_mo}")
+                    m1, m2, m3, m4 = st.columns(4)
+                    m1.metric("👷 Total Mensual M.O", f"{tot_mo_gen:,.0f}".replace(",", "."))
+                    m2.metric("🎓 M.O Calificada", f"{tot_mo_cal:,.0f}".replace(",", "."))
+                    m3.metric("🛠️ M.O Semicalificada", f"{tot_mo_sem:,.0f}".replace(",", "."))
+                    m4.metric("🧰 M.O No Calificada", f"{tot_mo_noc:,.0f}".replace(",", "."))
+                    st.divider()
+
+                    st.subheader("📈 Evolutivo de Mano de Obra")
+                    cols_graf_mo = ["M.O CALIFICADA", "M.O SEMICALIFICADA", "M.O NO CALIFICADA", "TOTAL M.O"]
+                    df_mo_long = df_mo_agg.melt(
+                        id_vars=["Orden_Periodo", "Periodo"],
+                        value_vars=cols_graf_mo,
+                        var_name="Categoría",
+                        value_name="Dotación"
+                    )
+                    fig_mo = px.line(
+                        df_mo_long,
+                        x="Periodo",
+                        y="Dotación",
+                        color="Categoría",
+                        markers=True,
+                        color_discrete_map={
+                            "TOTAL M.O": "#F8FAFC",
+                            "M.O CALIFICADA": "#3B82F6",
+                            "M.O SEMICALIFICADA": "#10B981",
+                            "M.O NO CALIFICADA": "#F59E0B"
+                        }
+                    )
+                    fig_mo.update_xaxes(type="category")
+                    fig_mo.update_layout(
+                        xaxis_title="",
+                        yaxis_title="N° Trabajadores",
+                        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1, title_text=""),
+                        margin=dict(l=10, r=10, t=45, b=10)
+                    )
+                    st.plotly_chart(fig_mo, use_container_width=True)
+
+                    st.divider()
+
+                    st.subheader("📋 Detalle de Mano de Obra")
+                    cols_mostrar_mo = [
+                        "ENTIDAD", "AÑO", "MES",
+                        "M.O CALIFICADA", "M.O SEMICALIFICADA", "M.O NO CALIFICADA", "TOTAL M.O"
+                    ]
+                    df_mo_mostrar = df_mo_filt[cols_mostrar_mo].copy()
+                    df_mo_visual = df_mo_mostrar.copy()
+                    for c in ["M.O CALIFICADA", "M.O SEMICALIFICADA", "M.O NO CALIFICADA", "TOTAL M.O"]:
+                        df_mo_visual[c] = df_mo_visual[c].apply(lambda x: f"{x:,.0f}".replace(",", "."))
+                    st.dataframe(df_mo_visual, use_container_width=True, hide_index=True)
+
+                    buffer_excel_mo = io.BytesIO()
+                    with pd.ExcelWriter(buffer_excel_mo, engine="openpyxl") as writer:
+                        df_mo_mostrar.to_excel(writer, index=False, sheet_name="Mano_de_Obra")
+                    buffer_excel_mo.seek(0)
+
+                    etiqueta_mo = f"{entidad_sel}_{anio_mo_sel}_{mes_mo_sel}".replace(" ", "_").replace("(", "").replace(")", "")
+                    st.download_button(
+                        label=f"📥 Descargar Excel Mano de Obra ({len(df_mo_mostrar)} registros)",
+                        data=buffer_excel_mo,
+                        file_name=f"Resumen_AMB_Mano_de_Obra_{etiqueta_mo}.xlsx",
+                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        use_container_width=True,
+                        key="btn_excel_mo"
+                    )
+
+        except Exception as e:
+            st.error(f"Error en el módulo Resumen AMB (Mano de Obra): {e}")
+
+# ==========================================
+# MÓDULO 2: FISCALIZACIÓN PACO
+# ==========================================
+with tab_paco:
+    try:
+        df = cargar_datos_amb()
+
+        if df.empty:
+            st.warning("La base de datos de PACO se conectó correctamente, pero actualmente no tiene registros.")
+        else:
+            hoy_chile = pd.Timestamp.now(tz='America/Santiago')
+            hoy_str = hoy_chile.strftime('%Y-%m-%d')
+
+            if 'Fecha_Filtro' in df.columns:
+                df['Fecha_Str'] = df['Fecha_Filtro'].dt.strftime('%Y-%m-%d')
+                fiscalizaciones_hoy = len(df[df['Fecha_Str'] == hoy_str])
+            else:
+                fiscalizaciones_hoy = 0
+
+            total_fiscalizaciones = len(df)
+            incumplimientos_total = (
+                len(df[~df["Cumple_Limpio"].isin(["SÍ", "SI", "CUMPLE", "OPERATIVO", "BUENO", ""])])
+                if "Cumple_Limpio" in df.columns else 0
+            )
+
+            col_kpi1, col_kpi2, col_kpi3, col_kpi4 = st.columns(4)
+            col_kpi1.metric("📋 Total Histórico", total_fiscalizaciones)
+            col_kpi2.metric("📅 Fiscalizaciones Hoy", fiscalizaciones_hoy)
+            col_kpi3.metric("🚨 Total Incumplimientos", incumplimientos_total)
+            st.divider()
+
+            col_graficos, col_gestion = st.columns([2, 1.5])
+
+            with col_graficos:
+                st.subheader("🏆 Ranking de Fiscalizadores (PACO)")
+                if 'Fiscalizador' in df.columns:
+                    ranking = df['Fiscalizador'].value_counts().reset_index()
+                    ranking.columns = ['Fiscalizador', 'Cantidad de Registros']
+                    fig = px.bar(
+                        ranking,
+                        x='Fiscalizador',
+                        y='Cantidad de Registros',
+                        text_auto=True,
+                        color='Cantidad de Registros',
+                        color_continuous_scale="Blues"
+                    )
+                    fig.update_layout(
+                        xaxis_title="",
+                        yaxis_title="N° Registros",
+                        coloraxis_showscale=False,
+                        margin=dict(l=10, r=10, t=20, b=10)
+                    )
+                    st.plotly_chart(fig, use_container_width=True)
+
+                col_top_fisc, col_top_incumple = st.columns(2)
+                with col_top_fisc:
+                    st.subheader("📍 Top 3: Mayor Fiscalización")
+                    if 'Sector fiscalizado' in df.columns:
+                        top3_fisc = df['Sector fiscalizado'].value_counts().head(3).reset_index()
+                        top3_fisc.columns = ['Sector', 'N° Registros']
+                        st.dataframe(top3_fisc, use_container_width=True, hide_index=True)
+
+                with col_top_incumple:
+                    st.subheader("⚠️ Top 3: Más Incumplimientos")
+                    if 'Sector fiscalizado' in df.columns and 'Cumple_Limpio' in df.columns:
+                        df_no_cumple_graf = df[~df["Cumple_Limpio"].isin(["SÍ", "SI", "CUMPLE", "OPERATIVO", "BUENO", ""])]
+                        if len(df_no_cumple_graf) > 0:
+                            top3_inc = df_no_cumple_graf['Sector fiscalizado'].value_counts().head(3).reset_index()
+                            top3_inc.columns = ['Sector', 'N° Incumplimientos']
+                            st.dataframe(top3_inc, use_container_width=True, hide_index=True)
+                        else:
+                            st.success("✅ Sin incumplimientos.")
+
+                st.divider()
+                st.subheader("📥 Exportación Rápida de Base de Datos PACO")
+                df_export = df.drop(columns=['Fecha_Filtro', 'Fecha_Str', 'Cumple_Limpio'], errors='ignore')
+                cols_paco = ['ID_Pantalla'] + [c for c in df_export.columns if c != 'ID_Pantalla']
+                df_export = df_export[cols_paco]
+                csv_completo = df_export.to_csv(index=False).encode('utf-8-sig')
+                st.download_button(
+                    label="Descargar Registro Histórico Completo (CSV)",
+                    data=csv_completo,
+                    file_name=f"Base_Datos_PACO_{hoy_str}.csv",
+                    mime="text/csv",
+                    use_container_width=True
+                )
+
+            with col_gestion:
+                tab_ficha, tab_incumple = st.tabs(["🔍 Ficha de Fiscalización", "🚨 Solo Incumplimientos"])
+                with tab_ficha:
+                    st.write("Auditoría de registro individual:")
+                    registro_sel = st.selectbox("Seleccione el registro:", df['ID_Pantalla'].tolist())
+                    if registro_sel:
+                        fila = df[df['ID_Pantalla'] == registro_sel].iloc[0]
+                        st.markdown(f"**Fecha:** {fila.get('Fecha', 'N/A')} {fila.get('Hora', '')}")
+                        st.markdown(f"**Fiscalizador:** {fila.get('Fiscalizador', 'N/A')}")
+                        st.markdown(f"**Sector:** {fila.get('Sector fiscalizado', 'N/A')} / {fila.get('Espigón', 'N/A')}")
+                        st.markdown(f"**OT / Activo:** {fila.get('Numero de OT', 'N/A')} | {fila.get('Código del activo', 'N/A')}")
+                        st.markdown(f"**Grupo de Trabajo:** {fila.get('Grupo de Trabajadores', 'N/A')}")
+                        cumple_txt = fila.get('Cumple_Limpio', 'N/A')
+                        color_cumple = "green" if cumple_txt in ["SÍ", "SI", "CUMPLE", "OPERATIVO", "BUENO"] else "red"
+                        st.markdown(f"**¿Cumple?:** :{color_cumple}[**{cumple_txt}**]")
+                        st.markdown(f"**Detalle Observación:** {fila.get('Detalle Observación', 'Sin observaciones')}")
+
+                        st.divider()
+                        st.markdown("**📄 Generar Anexo para Oficio (Formato Tipo AMB):**")
+                        buffer_word = generar_informe_word(fila)
+                        st.download_button(
+                            label="Descargar Informe de Fiscalización (Word .docx)",
+                            data=buffer_word,
+                            file_name=f"Informe_FISC_{fila.get('Numero de OT', 'N_A')}.docx",
+                            mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                            use_container_width=True
+                        )
+
+                with tab_incumple:
+                    st.write("Vista rápida de hallazgos que no cumplen el SLA:")
+                    if "Cumple_Limpio" in df.columns:
+                        df_no_cumple = df[~df["Cumple_Limpio"].isin(["SÍ", "SI", "CUMPLE", "OPERATIVO", "BUENO", ""])].copy()
+                        if len(df_no_cumple) > 0:
+                            if 'Sector fiscalizado' in df_no_cumple.columns and 'Espigón' in df_no_cumple.columns:
+                                df_no_cumple['Localización'] = (
+                                    df_no_cumple['Sector fiscalizado'].astype(str) + " - " + df_no_cumple['Espigón'].astype(str)
+                                )
+                            else:
+                                df_no_cumple['Localización'] = df_no_cumple.get('Sector fiscalizado', 'N/A')
+
+                            def extraer_enlace(fotos_str):
+                                return str(fotos_str).split(',')[0].strip() if pd.notna(fotos_str) and str(fotos_str).strip() else None
+
+                            df_no_cumple['Evidencia'] = df_no_cumple.get('Registro Fotográfico (hasta 10 fotografias)', '').apply(extraer_enlace)
+                            cols_validas = [c for c in ['Fecha', 'Localización', 'Detalle Observación', 'Evidencia'] if c in df_no_cumple.columns]
+                            st.dataframe(
+                                df_no_cumple[cols_validas],
+                                use_container_width=True,
+                                hide_index=True,
+                                column_config={"Evidencia": st.column_config.LinkColumn("Evidencia Fotográfica", display_text="Ver Fotografía 📷")}
+                            )
+                        else:
+                            st.success("✅ No hay incumplimientos registrados.")
+
+            st.divider()
+
+            st.subheader("📋 Registro Histórico PACO por Estado")
+
+            if "Cumple_Limpio" in df.columns:
+                df_hist_paco = df.copy()
+                df_hist_paco["Estado_PACO"] = df_hist_paco["Cumple_Limpio"].replace(["", "NAN", "NONE"], "SIN ESTADO")
+                estados_paco = sorted(df_hist_paco["Estado_PACO"].dropna().unique().tolist())
+
+                estado_paco_sel = st.radio(
+                    "Filtrar registro histórico y descarga por Estado:",
+                    options=["TODOS"] + estados_paco,
+                    horizontal=True,
+                    key="filtro_estado_paco"
+                )
+
+                if estado_paco_sel != "TODOS":
+                    df_paco_tabla = df_hist_paco[df_hist_paco["Estado_PACO"] == estado_paco_sel].copy()
+                    nombre_excel_paco = f"Fiscalizacion_PACO_{estado_paco_sel}_{hoy_str}.xlsx".replace(" ", "_")
+                    texto_btn_paco = f"📥 Descargar Excel: Estado {estado_paco_sel} ({len(df_paco_tabla)} registros)"
+                else:
+                    df_paco_tabla = df_hist_paco.copy()
+                    nombre_excel_paco = f"Fiscalizacion_PACO_TODOS_{hoy_str}.xlsx"
+                    texto_btn_paco = f"📥 Descargar Excel: Registro Histórico Completo ({len(df_paco_tabla)} registros)"
+            else:
+                df_paco_tabla = df.copy()
+                nombre_excel_paco = f"Fiscalizacion_PACO_TODOS_{hoy_str}.xlsx"
+                texto_btn_paco = f"📥 Descargar Excel: Registro Histórico Completo ({len(df_paco_tabla)} registros)"
+
+            cols_ocultas_paco = ["Fecha_Filtro", "Fecha_Str", "Cumple_Limpio", "Estado_PACO"]
+            df_paco_mostrar = df_paco_tabla.drop(
+                columns=[c for c in cols_ocultas_paco if c in df_paco_tabla.columns],
+                errors="ignore"
+            )
+            if "ID_Pantalla" in df_paco_mostrar.columns:
+                cols_orden = ["ID_Pantalla"] + [c for c in df_paco_mostrar.columns if c != "ID_Pantalla"]
+                df_paco_mostrar = df_paco_mostrar[cols_orden]
+
+            if len(df_paco_mostrar) > 0:
+                st.dataframe(df_paco_mostrar, use_container_width=True, hide_index=True)
+
+                buffer_excel_paco = io.BytesIO()
+                with pd.ExcelWriter(buffer_excel_paco, engine="openpyxl") as writer:
+                    df_paco_mostrar.to_excel(writer, index=False, sheet_name="Historico_PACO")
+                buffer_excel_paco.seek(0)
+
+                st.download_button(
+                    label=texto_btn_paco,
+                    data=buffer_excel_paco,
+                    file_name=nombre_excel_paco,
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    use_container_width=True,
+                    key="btn_excel_paco"
+                )
+            else:
+                st.info("No hay registros de fiscalización para el estado seleccionado.")
+
+    except Exception as e:
+        st.error(f"Error al procesar datos PACO: {e}")
+
+# ==========================================
+# MÓDULO 3: FISCALIZACIÓN DE EXTINTORES
+# ==========================================
+with tab_extintores:
+    st.header("🧯 Módulo de Fiscalización de Extintores")
+    try:
+        df_ext = cargar_datos_extintores()
+
+        if df_ext.empty:
+            st.warning("La base de datos de Extintores se conectó correctamente, pero actualmente no tiene registros.")
+        else:
+            hoy_chile = pd.Timestamp.now(tz='America/Santiago')
+            hoy_str = hoy_chile.strftime('%Y-%m-%d')
+
+            if 'Fecha_Filtro' in df_ext.columns:
+                df_ext['Fecha_Str'] = df_ext['Fecha_Filtro'].dt.strftime('%Y-%m-%d')
+                fiscalizaciones_hoy_ext = len(df_ext[df_ext['Fecha_Str'] == hoy_str])
+            else:
+                fiscalizaciones_hoy_ext = 0
+
+            total_ext = len(df_ext)
+            if "Cumple_Limpio" in df_ext.columns:
+                df_no_cumple_ext = df_ext[~df_ext["Cumple_Limpio"].isin(["SÍ", "SI", "CUMPLE", "OPERATIVO", "BUENO", ""])].copy()
+                inc_total_ext = len(df_no_cumple_ext)
+            else:
+                df_no_cumple_ext = pd.DataFrame()
+                inc_total_ext = 0
+
+            c1, c2, c3, c4 = st.columns(4)
+            c1.metric("📋 Total Registros (Extintores)", total_ext)
+            c2.metric("📅 Fiscalizaciones Hoy", fiscalizaciones_hoy_ext)
+            c3.metric("🚨 Total Incumplimientos", inc_total_ext)
+            st.divider()
+
+            col_top_sec, col_top_inc = st.columns(2)
+            with col_top_sec:
+                st.subheader("📍 Top 5: Sectores Fiscalizados")
+                if 'Ingresa zona de fiscalización' in df_ext.columns:
+                    top5_sec = df_ext['Ingresa zona de fiscalización'].value_counts().head(5).reset_index()
+                    top5_sec.columns = ['Sector', 'N° Registros']
+                    st.dataframe(top5_sec, use_container_width=True, hide_index=True)
+
+            with col_top_inc:
+                st.subheader("⚠️ Top 5: Sectores con Incumplimiento")
+                if 'Ingresa zona de fiscalización' in df_ext.columns and not df_no_cumple_ext.empty:
+                    top5_inc = df_no_cumple_ext['Ingresa zona de fiscalización'].value_counts().head(5).reset_index()
+                    top5_inc.columns = ['Sector', 'N° Incumplimientos']
+                    st.dataframe(top5_inc, use_container_width=True, hide_index=True)
+                elif inc_total_ext == 0:
+                    st.success("✅ Sin incumplimientos en extintores.")
+
+            st.divider()
+            st.subheader("🚨 Tabla de Gestión: Incumplimientos de Extintores")
+
+            if not df_no_cumple_ext.empty:
+                if 'Ingresa zona de fiscalización' in df_no_cumple_ext.columns and 'Ingresa espigón' in df_no_cumple_ext.columns:
+                    df_no_cumple_ext['Localización'] = (
+                        df_no_cumple_ext['Ingresa zona de fiscalización'].astype(str) + " - " + df_no_cumple_ext['Ingresa espigón'].astype(str)
+                    )
+                elif 'Ingresa zona de fiscalización' in df_no_cumple_ext.columns:
+                    df_no_cumple_ext['Localización'] = df_no_cumple_ext['Ingresa zona de fiscalización']
+                else:
+                    df_no_cumple_ext['Localización'] = "N/A"
+
+                col_foto_ext = next((c for c in df_no_cumple_ext.columns if "Respaldo fotográfico" in c), None)
+
+                def extraer_enlace_ext(fotos_str):
+                    return str(fotos_str).split(',')[0].strip() if pd.notna(fotos_str) and str(fotos_str).strip() else None
+
+                if col_foto_ext:
+                    df_no_cumple_ext['Evidencia'] = df_no_cumple_ext[col_foto_ext].apply(extraer_enlace_ext)
+                else:
+                    df_no_cumple_ext['Evidencia'] = None
+
+                df_no_cumple_ext['Observación'] = df_no_cumple_ext.get('Observación', 'Sin observaciones')
+                df_no_cumple_ext['Fecha'] = df_no_cumple_ext.get('Marca temporal', 'N/A')
+
+                cols_validas_ext = [c for c in ['Fecha', 'Localización', 'Observación', 'Evidencia'] if c in df_no_cumple_ext.columns]
+                st.dataframe(
+                    df_no_cumple_ext[cols_validas_ext],
+                    use_container_width=True,
+                    hide_index=True,
+                    column_config={"Evidencia": st.column_config.LinkColumn("Evidencia Fotográfica", display_text="Ver Fotografía 📷")}
+                )
+
+                st.divider()
+                st.subheader("📄 Generar Anexo para Oficio (Formato Tipo AMB)")
+                st.write("Seleccione el ID de un registro con incumplimiento para descargar su informe:")
+
+                opciones_ext = df_no_cumple_ext['ID_Pantalla'].tolist()
+                registro_ext_sel = st.selectbox("Seleccione el ID del Extintor:", opciones_ext)
+
+                if registro_ext_sel:
+                    fila_ext = df_no_cumple_ext[df_no_cumple_ext['ID_Pantalla'] == registro_ext_sel].iloc[0]
+                    st.markdown(f"**Ubicación:** {fila_ext.get('Ingresa zona de fiscalización', 'N/A')} - {fila_ext.get('Ingresa espigón', 'N/A')}")
+                    st.markdown(f"**Falla:** {fila_ext.get('Estado del sistema fiscalizado', 'N/A')}")
+
+                    buffer_word_ext = generar_informe_word_extintor(fila_ext, col_foto_ext)
+                    st.download_button(
+                        label="Descargar Informe de Extintor (Word .docx)",
+                        data=buffer_word_ext,
+                        file_name=f"Informe_EXTINTOR_{registro_ext_sel}.docx",
+                        mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                        use_container_width=True
+                    )
+            else:
+                st.info("No hay hallazgos reprobados que gestionar.")
+
+            st.write("")
+            df_ext_export = df_ext.drop(columns=['Fecha_Filtro', 'Fecha_Str', 'Cumple_Limpio'], errors='ignore')
+            cols_ext = ['ID_Pantalla'] + [c for c in df_ext_export.columns if c != 'ID_Pantalla']
+            df_ext_export = df_ext_export[cols_ext]
+            csv_ext = df_ext_export.to_csv(index=False).encode('utf-8-sig')
+            st.download_button(
+                label="📥 Descargar Base de Extintores Completa (CSV)",
+                data=csv_ext,
+                file_name=f"Base_Extintores_AMB_{hoy_str}.csv",
+                mime="text/csv"
+            )
+
+    except Exception as e:
+        st.error(f"Error en módulo Extintores: {e}")
+
+# ==========================================
+# MÓDULO 4: CONTROL MULTAS AMB
+# ==========================================
+with tab_multas:
+    st.header("⚖️ Panel de Control de Multas (AMB)")
+    try:
+        df_multas = cargar_datos_multas()
+
+        if df_multas.empty:
+            st.warning("No hay datos en la base de multas o hubo un error al cargar.")
+        else:
+            if "Mes_Año" in df_multas.columns:
+                meses_disponibles = sorted(df_multas["Mes_Año"].dropna().unique().tolist(), reverse=True)
+                mes_sel = st.selectbox(
+                    "📅 Consultar por Período Mensual (Año-Mes):",
+                    ["Acumulado Histórico (Todos)"] + meses_disponibles
+                )
+                if mes_sel != "Acumulado Histórico (Todos)":
+                    df_filtro_multas = df_multas[df_multas["Mes_Año"] == mes_sel].copy()
+                else:
+                    df_filtro_multas = df_multas.copy()
+            else:
+                st.warning("No se encontró una columna de Fecha para crear el filtro mensual.")
+                mes_sel = "Histórico"
+                df_filtro_multas = df_multas.copy()
+
+            st.subheader(f"Resumen del Estado Contractual: {mes_sel}")
+
+            estados_serie = df_filtro_multas["Estado_Limpio"]
+            propuestas = len(df_filtro_multas[estados_serie.str.contains("PROPUEST", na=False)])
+            cursadas = len(df_filtro_multas[estados_serie.str.contains("CURSAD", na=False)])
+            pagadas = len(df_filtro_multas[estados_serie.str.contains("PAGAD", na=False)])
+            suspendidas = len(df_filtro_multas[estados_serie.str.contains("SUSPEND|RECLAM|DESIST", na=False)])
+
+            es_pagada = estados_serie.str.contains("PAGAD", na=False)
+            es_reclamada = df_filtro_multas["Tiene_Reclamacion"] | estados_serie.str.contains("RECLAM", na=False)
+            es_en_proceso = estados_serie.str.contains("PROPUEST|CURSAD", na=False)
+
+            total_pagado = df_filtro_multas[es_pagada]["Monto_Numerico"].sum()
+            total_pagado_reclamo = df_filtro_multas[es_pagada & es_reclamada]["Monto_Numerico"].sum()
+            cant_pagado_reclamo = len(df_filtro_multas[es_pagada & es_reclamada])
+            total_en_proceso = df_filtro_multas[es_en_proceso]["Monto_Numerico"].sum()
+
+            col1, col2, col3, col4 = st.columns(4)
+            col1.metric("📝 Propuestas", propuestas)
+            col2.metric("📩 Cursadas", cursadas)
+            col3.metric("⛔ Suspendidas / Otros", suspendidas)
+            col4.metric("✅ Pagadas", pagadas)
+
+            st.divider()
+
+            col_graf, col_finanzas = st.columns([2, 1.5])
+
+            with col_graf:
+                st.write("**Distribución de Multas por Estado (%)**")
+                if len(df_filtro_multas) > 0:
+                    estado_counts = df_filtro_multas["Estado_Limpio"].value_counts().reset_index()
+                    estado_counts.columns = ["Estado", "Cantidad"]
+                    color_map = {
+                        "PAGADA": "#00CC96",
+                        "PROPUESTA": "#636EFA",
+                        "CURSADA": "#FFA15A",
+                        "SUSPENDIDA": "#EF553B",
+                        "DESISTIDA": "#AB63FA"
+                    }
+
+                    fig_multas = px.pie(
+                        estado_counts,
+                        values="Cantidad",
+                        names="Estado",
+                        hole=0.4,
+                        color="Estado",
+                        color_discrete_map=color_map
+                    )
+                    fig_multas.update_traces(textposition='inside', textinfo='percent+label')
+                    fig_multas.update_layout(showlegend=False, margin=dict(l=10, r=10, t=20, b=10))
+                    st.plotly_chart(fig_multas, use_container_width=True)
+                else:
+                    st.info("No hay datos suficientes para graficar.")
+
+            with col_finanzas:
+                st.write("**Resumen Financiero (En UTM)**")
+                st.markdown(f"""
+                <div style="padding: 15px; border-radius: 10px; background-color: #1E293B; margin-bottom: 12px; text-align: center; border-left: 5px solid #00CC96;">
+                    <h4 style="margin: 0; color: #00CC96;">Total UTM Pagadas</h4>
+                    <h2 style="margin: 5px 0 0 0; color: white;">{total_pagado:,.2f} UTM</h2>
+                </div>
+
+                <div style="padding: 15px; border-radius: 10px; background-color: #2D1E2F; margin-bottom: 12px; text-align: center; border-left: 5px solid #AB63FA;">
+                    <h4 style="margin: 0; color: #D6A2E8;">Pagadas con Reclamación ({cant_pagado_reclamo})</h4>
+                    <h2 style="margin: 5px 0 0 0; color: white;">{total_pagado_reclamo:,.2f} UTM</h2>
+                </div>
+
+                <div style="padding: 15px; border-radius: 10px; background-color: #334155; text-align: center; border-left: 5px solid #FFA15A;">
+                    <h4 style="margin: 0; color: #FFA15A;">UTM en Trámite (Propuestas + Cursadas)</h4>
+                    <h2 style="margin: 5px 0 0 0; color: white;">{total_en_proceso:,.2f} UTM</h2>
+                </div>
+                """, unsafe_allow_html=True)
+
+            with st.expander("🔍 Auditar suma de UTM por Estado"):
+                resumen_auditoria = (
+                    df_filtro_multas.groupby("Estado_Limpio", as_index=False)
+                    .agg(Cantidad=("Monto_Numerico", "count"), Total_UTM=("Monto_Numerico", "sum"))
+                    .sort_values("Total_UTM", ascending=False)
+                )
+                st.dataframe(resumen_auditoria, use_container_width=True, hide_index=True)
+
+            st.divider()
+
+            st.subheader("📋 Detalle de Multas por Estado")
+
+            estados_unicos = sorted(df_filtro_multas["Estado_Limpio"].dropna().unique().tolist())
+            estado_seleccionado = st.radio(
+                "Filtrar tabla y descargas por Estado:",
+                options=["TODOS"] + estados_unicos,
+                horizontal=True,
+                key="filtro_estado_multas"
+            )
+
+            if estado_seleccionado != "TODOS":
+                df_tabla = df_filtro_multas[df_filtro_multas["Estado_Limpio"] == estado_seleccionado].copy()
+                nombre_archivo_excel = f"Multas_AMB_{estado_seleccionado}_{mes_sel}.xlsx".replace(" ", "_")
+                nombre_archivo_word = f"Informe_Multas_AMB_{estado_seleccionado}_{mes_sel}.docx".replace(" ", "_")
+                texto_boton_excel = f"📥 Descargar Excel: Estado {estado_seleccionado} ({len(df_tabla)} registros)"
+            else:
+                df_tabla = df_filtro_multas.copy()
+                nombre_archivo_excel = f"Multas_AMB_TODOS_{mes_sel}.xlsx".replace(" ", "_")
+                nombre_archivo_word = f"Informe_Multas_AMB_TODOS_{mes_sel}.docx".replace(" ", "_")
+                texto_boton_excel = f"📥 Descargar Excel: Listado Completo ({len(df_tabla)} registros)"
+
+            columnas_ocultas = ["Fecha_Real", "Mes_Año", "Estado_Limpio", "Monto_Numerico", "Tiene_Reclamacion"]
+            df_mostrar = df_tabla.drop(columns=[col for col in columnas_ocultas if col in df_tabla.columns], errors='ignore')
+
+            if len(df_mostrar) > 0:
+                st.dataframe(df_mostrar, use_container_width=True, hide_index=True)
+
+                col_dl1, col_dl2 = st.columns(2)
+                with col_dl1:
+                    buffer_excel = io.BytesIO()
+                    with pd.ExcelWriter(buffer_excel, engine='openpyxl') as writer:
+                        df_mostrar.to_excel(writer, index=False, sheet_name='Detalle_Multas')
+                    buffer_excel.seek(0)
+
+                    st.download_button(
+                        label=texto_boton_excel,
+                        data=buffer_excel,
+                        file_name=nombre_archivo_excel,
+                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        use_container_width=True,
+                        key="btn_excel_multas"
+                    )
+
+                with col_dl2:
+                    buffer_word_multas = generar_informe_word_multas(
+                        mes_sel, estado_seleccionado, df_tabla,
+                        total_pagado, total_pagado_reclamo, cant_pagado_reclamo, total_en_proceso
+                    )
+                    st.download_button(
+                        label="📄 Descargar Informe Ejecutivo de Multas (Word .docx)",
+                        data=buffer_word_multas,
+                        file_name=nombre_archivo_word,
+                        mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                        use_container_width=True,
+                        key="btn_word_multas"
+                    )
+            else:
+                st.info("No hay multas registradas para el filtro consultado.")
+
+    except Exception as e:
+        st.error(f"Error en el módulo de Multas: {e}")
+
+# ==========================================
+# MÓDULO 5: CONTROL CORRESPONDENCIA
+# ==========================================
+with tab_correspondencia:
+    st.header("✉️ Panel de Control de Correspondencia")
+    try:
+        df_corr = cargar_datos_correspondencia()
+
+        if df_corr.empty:
+            st.warning("La base de Correspondencia se conectó correctamente, pero actualmente no tiene registros.")
+        else:
+            col_f_mes, col_f_sem = st.columns(2)
+            with col_f_mes:
+                if "Mes_Año" in df_corr.columns:
+                    meses_corr = sorted(df_corr["Mes_Año"].dropna().unique().tolist(), reverse=True)
+                    mes_corr_sel = st.selectbox(
+                        "📅 Consultar por Período Mensual (Año-Mes):",
+                        ["Acumulado Histórico (Todos)"] + meses_corr,
+                        key="mes_correspondencia"
+                    )
+                    if mes_corr_sel != "Acumulado Histórico (Todos)":
+                        df_corr_filt = df_corr[df_corr["Mes_Año"] == mes_corr_sel].copy()
+                    else:
+                        df_corr_filt = df_corr.copy()
+                else:
+                    mes_corr_sel = "Histórico"
+                    df_corr_filt = df_corr.copy()
+
+            with col_f_sem:
+                if "Semana" in df_corr_filt.columns:
+                    semanas_corr = sorted(df_corr_filt["Semana"].dropna().unique().tolist(), reverse=True)
+                    sem_corr_sel = st.selectbox(
+                        "📆 Filtrar por Semana:",
+                        ["Todas las semanas"] + semanas_corr,
+                        key="sem_correspondencia"
+                    )
+                    if sem_corr_sel != "Todas las semanas":
+                        df_corr_filt = df_corr_filt[df_corr_filt["Semana"] == sem_corr_sel].copy()
+                else:
+                    sem_corr_sel = "Todas las semanas"
+
+            periodo_corr_txt = f"{mes_corr_sel} | {sem_corr_sel}" if sem_corr_sel != "Todas las semanas" else mes_corr_sel
+            etiqueta_archivo = (
+                sem_corr_sel.split(" ")[0] if sem_corr_sel != "Todas las semanas" else mes_corr_sel
+            ).replace(" ", "_")
+
+            total_corr = len(df_corr_filt)
+            con_ordinario = len(df_corr_filt[df_corr_filt["Estado_Corr"] == "CON ORDINARIO"])
+            pendientes_ord = len(df_corr_filt[df_corr_filt["Estado_Corr"] == "PENDIENTE"])
+            total_areas = df_corr_filt["AREA"].replace("", pd.NA).dropna().nunique() if "AREA" in df_corr_filt.columns else 0
+
+            k1, k2, k3, k4 = st.columns(4)
+            k1.metric("📨 Total Correspondencia", total_corr)
+            k2.metric("✅ Con N° Ordinario", con_ordinario)
+            k3.metric("⏳ Pendientes de Ordinario", pendientes_ord)
+            k4.metric("🏢 Áreas Involucradas", total_areas)
+            st.divider()
+
+            g1, g2 = st.columns(2)
+            with g1:
+                st.subheader("🏢 Documentos por Área")
+                if "AREA" in df_corr_filt.columns and len(df_corr_filt) > 0:
+                    conteo_area = df_corr_filt["AREA"].replace("", "SIN ÁREA").value_counts().reset_index()
+                    conteo_area.columns = ["Área", "Cantidad"]
+                    fig_area = px.bar(
+                        conteo_area, x="Área", y="Cantidad", text_auto=True,
+                        color="Cantidad", color_continuous_scale="Blues"
+                    )
+                    fig_area.update_layout(
+                        xaxis_title="",
+                        yaxis_title="N° Documentos",
+                        coloraxis_showscale=False,
+                        margin=dict(l=10, r=10, t=20, b=10)
+                    )
+                    st.plotly_chart(fig_area, use_container_width=True)
+
+            with g2:
+                st.subheader("👤 Carga por Profesional")
+                if "PROFESIONAL" in df_corr_filt.columns and len(df_corr_filt) > 0:
+                    conteo_prof = df_corr_filt["PROFESIONAL"].replace("", "SIN ASIGNAR").value_counts().reset_index()
+                    conteo_prof.columns = ["Profesional", "Cantidad"]
+                    fig_prof = px.bar(
+                        conteo_prof, x="Cantidad", y="Profesional", orientation="h", text_auto=True,
+                        color="Cantidad", color_continuous_scale="Teal"
+                    )
+                    fig_prof.update_layout(
+                        xaxis_title="N° Documentos",
+                        yaxis_title="",
+                        coloraxis_showscale=False,
+                        margin=dict(l=10, r=10, t=20, b=10)
+                    )
+                    st.plotly_chart(fig_prof, use_container_width=True)
+
+            st.divider()
+
+            st.subheader("📋 Registro Detallado de Correspondencia")
+
+            f1, f2, f3 = st.columns(3)
+            with f1:
+                areas_disp = sorted(df_corr_filt["AREA"].replace("", "SIN ÁREA").unique().tolist()) if "AREA" in df_corr_filt.columns else []
+                area_sel = st.selectbox("Filtrar por Área:", ["TODAS"] + areas_disp, key="filtro_area_corr")
+            with f2:
+                profs_disp = sorted(df_corr_filt["PROFESIONAL"].replace("", "SIN ASIGNAR").unique().tolist()) if "PROFESIONAL" in df_corr_filt.columns else []
+                prof_sel = st.selectbox("Filtrar por Profesional:", ["TODOS"] + profs_disp, key="filtro_prof_corr")
+            with f3:
+                busqueda = st.text_input("Buscar por BO, Materia o N° Ordinario:", "", key="busqueda_corr")
+
+            estado_corr_sel = st.radio(
+                "Filtrar por Estado de Tramitación:",
+                options=["TODOS", "CON ORDINARIO", "PENDIENTE"],
+                horizontal=True,
+                key="filtro_estado_corr"
+            )
+
+            df_corr_tabla = df_corr_filt.copy()
+            if area_sel != "TODAS" and "AREA" in df_corr_tabla.columns:
+                df_corr_tabla = df_corr_tabla[df_corr_tabla["AREA"].replace("", "SIN ÁREA") == area_sel]
+            if prof_sel != "TODOS" and "PROFESIONAL" in df_corr_tabla.columns:
+                df_corr_tabla = df_corr_tabla[df_corr_tabla["PROFESIONAL"].replace("", "SIN ASIGNAR") == prof_sel]
+            if estado_corr_sel != "TODOS":
+                df_corr_tabla = df_corr_tabla[df_corr_tabla["Estado_Corr"] == estado_corr_sel]
+            if busqueda.strip():
+                texto = busqueda.strip().lower()
+                mask = df_corr_tabla.astype(str).apply(lambda col: col.str.lower().str.contains(texto, na=False)).any(axis=1)
+                df_corr_tabla = df_corr_tabla[mask]
+
+            cols_ocultas_corr = ["Fecha_Real", "Mes_Año", "Semana", "Estado_Corr"]
+            df_corr_mostrar = df_corr_tabla.drop(columns=[c for c in cols_ocultas_corr if c in df_corr_tabla.columns], errors="ignore")
+
+            if len(df_corr_mostrar) > 0:
+                st.dataframe(df_corr_mostrar, use_container_width=True, hide_index=True)
+
+                c_dl1, c_dl2 = st.columns(2)
+                with c_dl1:
+                    buffer_excel_corr = io.BytesIO()
+                    with pd.ExcelWriter(buffer_excel_corr, engine="openpyxl") as writer:
+                        df_corr_mostrar.to_excel(writer, index=False, sheet_name="Correspondencia")
+                    buffer_excel_corr.seek(0)
+
+                    st.download_button(
+                        label=f"📥 Descargar Excel ({len(df_corr_mostrar)} registros)",
+                        data=buffer_excel_corr,
+                        file_name=f"Control_Correspondencia_{estado_corr_sel}_{etiqueta_archivo}.xlsx".replace(" ", "_"),
+                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        use_container_width=True,
+                        key="btn_excel_corr"
+                    )
+
+                with c_dl2:
+                    buffer_word_corr = generar_informe_word_correspondencia(
+                        periodo_corr_txt, estado_corr_sel, area_sel, df_corr_tabla
+                    )
+                    st.download_button(
+                        label="📄 Descargar Informe Ejecutivo (Word .docx)",
+                        data=buffer_word_corr,
+                        file_name=f"Informe_Correspondencia_{etiqueta_archivo}.docx".replace(" ", "_"),
+                        mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                        use_container_width=True,
+                        key="btn_word_corr"
+                    )
+            else:
+                st.info("No hay registros de correspondencia para los filtros seleccionados.")
+
+    except Exception as e:
+        st.error(f"Error en el módulo de Correspondencia: {e}")
