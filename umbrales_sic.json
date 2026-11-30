@@ -1,5 +1,6 @@
 {
   "Buses Desembarque": {
+    "alias": ["buses desembarque", "desembarques remoto", "desembarque remoto", "desembarques"],
     "unidad": "min",
     "meta_verde": "u <= 10 min",
     "tramos": [
@@ -10,6 +11,7 @@
     ]
   },
   "Buses Embarque": {
+    "alias": ["buses embarque", "embarques remoto", "embarque remoto", "embarques"],
     "unidad": "min",
     "meta_verde": "u <= 5 min",
     "tramos": [
@@ -20,6 +22,7 @@
     ]
   },
   "Transporte de Equipaje": {
+    "alias": ["transporte de equipaje", "presencia de carros", "entrega de equipaje"],
     "unidad": "min",
     "meta_verde": "u <= 5 min",
     "tramos": [
@@ -29,6 +32,7 @@
     ]
   },
   "Equipos Electromecánicos": {
+    "alias": ["equipos electromecanicos", "sistemas electromecanicos", "electromecanicos", "ascensores", "escaleras mecanicas", "monozonales", "puentes de embarque", "puertas automaticas", "veredas rodantes"],
     "unidad": "%",
     "meta_verde": "u >= 95%",
     "tramos": [
@@ -38,6 +42,7 @@
     ]
   },
   "GIDS": {
+    "alias": ["gids"],
     "unidad": "min",
     "meta_verde": "u >= 55 min",
     "tramos": [
@@ -47,6 +52,7 @@
     ]
   },
   "BIDS": {
+    "alias": ["bids"],
     "unidad": "min",
     "meta_verde": "u <= 10 min",
     "tramos": [
@@ -56,6 +62,7 @@
     ]
   },
   "FIDS Nacionales": {
+    "alias": ["fids nacionales", "fids nacional"],
     "unidad": "min",
     "meta_verde": "u >= 110 min",
     "tramos": [
@@ -65,6 +72,7 @@
     ]
   },
   "FIDS Internacionales": {
+    "alias": ["fids internacionales", "fids internacional"],
     "unidad": "min",
     "meta_verde": "u >= 200 min",
     "tramos": [
@@ -73,34 +81,8 @@
       { "max": 195.0, "max_inc": false, "nivel": "ROJO", "utm": 3.0, "etiqueta": "u < 195 min" }
     ]
   },
-  "Asistencia PMR ARR s/a": {
-    "unidad": "min",
-    "meta_verde": "u <= 25 min",
-    "tramos": [
-      { "max": 25.0, "max_inc": true, "nivel": "VERDE", "utm": 0.0, "etiqueta": "u <= 25 min" },
-      { "min": 25.0, "min_inc": false, "max": 35.0, "max_inc": true, "nivel": "AMARILLO", "utm": 2.0, "etiqueta": "25 min < u <= 35 min" },
-      { "min": 35.0, "min_inc": false, "nivel": "ROJO", "utm": 4.0, "etiqueta": "u > 35 min" }
-    ]
-  },
-  "Asistencia PMR DEP s/a": {
-    "unidad": "min",
-    "meta_verde": "u <= 25 min",
-    "tramos": [
-      { "max": 25.0, "max_inc": true, "nivel": "VERDE", "utm": 0.0, "etiqueta": "u <= 25 min" },
-      { "min": 25.0, "min_inc": false, "max": 35.0, "max_inc": true, "nivel": "AMARILLO", "utm": 2.0, "etiqueta": "25 min < u <= 35 min" },
-      { "min": 35.0, "min_inc": false, "nivel": "ROJO", "utm": 4.0, "etiqueta": "u > 35 min" }
-    ]
-  },
-  "Asistencia PMR ARR c/a": {
-    "unidad": "min",
-    "meta_verde": "u <= 25 min",
-    "tramos": [
-      { "max": 25.0, "max_inc": true, "nivel": "VERDE", "utm": 0.0, "etiqueta": "u <= 25 min" },
-      { "min": 25.0, "min_inc": false, "max": 35.0, "max_inc": true, "nivel": "AMARILLO", "utm": 2.0, "etiqueta": "25 min < u <= 35 min" },
-      { "min": 35.0, "min_inc": false, "nivel": "ROJO", "utm": 4.0, "etiqueta": "u > 35 min" }
-    ]
-  },
-  "Asistencia PMR DEP c/a": {
+  "Asistencia PMR": {
+    "alias": ["asistencia pmr", "pmr arr", "pmr dep", "pmr"],
     "unidad": "min",
     "meta_verde": "u <= 25 min",
     "tramos": [
@@ -110,6 +92,7 @@
     ]
   },
   "Condiciones Ambientales - Humedad": {
+    "alias": ["humedad"],
     "unidad": "%",
     "meta_verde": "u >= 95%",
     "tramos": [
@@ -119,6 +102,7 @@
     ]
   },
   "Condiciones Ambientales - Luminosidad": {
+    "alias": ["luminosidad", "iluminacion"],
     "unidad": "%",
     "meta_verde": "u >= 95%",
     "tramos": [
@@ -128,6 +112,7 @@
     ]
   },
   "Condiciones Ambientales - Temperatura": {
+    "alias": ["temperatura"],
     "unidad": "%",
     "meta_verde": "u >= 95%",
     "tramos": [
