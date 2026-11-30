@@ -1,0 +1,107 @@
+{
+  "DEFAULT": {
+    "tipo": "MAYOR",
+    "verde": 95.0,
+    "amarillo": 93.0,
+    "rojo_inclusivo": false,
+    "unidad": "%"
+  },
+  "Buses Desembarque": {
+    "tipo": "MENOR",
+    "verde": 10.0,
+    "amarillo": 60.0,
+    "rojo_inclusivo": false,
+    "unidad": "min"
+  },
+  "Buses Embarque": {
+    "tipo": "MENOR",
+    "verde": 5.0,
+    "amarillo": 30.0,
+    "rojo_inclusivo": false,
+    "unidad": "min"
+  },
+  "Transporte de Equipaje": {
+    "tipo": "MENOR",
+    "verde": 5.0,
+    "amarillo": 10.0,
+    "rojo_inclusivo": true,
+    "unidad": "min"
+  },
+  "Equipos Electromecánicos": {
+    "tipo": "MAYOR",
+    "verde": 95.0,
+    "amarillo": 93.0,
+    "rojo_inclusivo": false,
+    "unidad": "%"
+  },
+  "GIDS": {
+    "tipo": "MAYOR",
+    "verde": 55.0,
+    "amarillo": 50.0,
+    "rojo_inclusivo": false,
+    "unidad": "min"
+  },
+  "BIDS": {
+    "tipo": "MENOR",
+    "verde": 10.0,
+    "amarillo": 20.0,
+    "rojo_inclusivo": false,
+    "unidad": "min"
+  },
+  "FIDS Nacionales": {
+    "tipo": "MAYOR",
+    "verde": 110.0,
+    "amarillo": 100.0,
+    "rojo_inclusivo": false,
+    "unidad": "min"
+  },
+  "FIDS Internacionales": {
+    "tipo": "MAYOR",
+    "verde": 200.0,
+    "amarillo": 195.0,
+    "rojo_inclusivo": false,
+    "unidad": "min"
+  },
+  "Asistencia PMR ARR s/a": {
+    "tipo": "MENOR",
+    "verde": 25.0,
+    "amarillo": 35.0,
+    "rojo_inclusivo": false,
+    "unidad": "min"
+  },
+  "Asistencia PMR DEP s/a": {
+    "tipo": "MENOR",
+    "verde": 25.0,
+    "amarillo": 35.0,
+    "rojo_inclusivo": false,
+    "unidad": "min"
+  },
+  "Asistencia PMR": {
+    "tipo": "MENOR",
+    "verde": 25.0,
+    "amarillo": 35.0,
+    "rojo_inclusivo": false,
+    "unidad": "min"
+  },
+  "Condiciones Ambientales - Humedad": {
+    "tipo": "MAYOR",
+    "verde": 95.0,
+    "amarillo": 93.0,
+    "rojo_inclusivo": false,
+    "unidad": "%"
+  },
+  "Condiciones Ambientales - Luminosidad": {
+    "tipo": "MAYOR",
+    "verde": 95.0,
+    "amarillo": 93.0,
+    "rojo_inclusivo": false,
+    "unidad": "%"
+  },
+  "Condiciones Ambientales - Temperatura": {
+    "tipo": "MAYOR",
+    "verde": 95.0,
+    "amarillo": 93.0,
+    "rojo_inclusivo": false,
+    "unidad": "%"
+  }
+}
