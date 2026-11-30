@@ -62,7 +62,7 @@
     ]
   },
   "FIDS Nacionales": {
-    "alias": ["fids nacionales", "fids nacional"],
+    "alias": ["fids nacionales", "fids nacional", "fids domestico"],
     "unidad": "min",
     "meta_verde": "u >= 110 min",
     "tramos": [
