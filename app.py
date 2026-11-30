@@ -580,6 +580,7 @@ def cargar_datos_mano_obra(nombre_hoja="MANO DE OBRA"):
 
 def _normalizar_texto_sic(txt):
     s = unicodedata.normalize("NFKD", str(txt)).encode("ascii", "ignore").decode("utf-8")
+    s = s.replace("-", " ").replace("_", " ")
     return " ".join(s.lower().strip().split())
 
 def _normalizar_encabezado_mes_sic(col):
@@ -600,10 +601,25 @@ def _parsear_valor_numerico_sic(val):
     if pd.isna(val):
         return None
     s = str(val).strip().lower()
+    if not s or s.upper() in ['NAN', 'NONE', '-', 'N/A', 'S/I', 'SIN INFORMACIÓN', 'SIN INFORMACION']:
+        return None
+
+    # Soporte para formato hora/minutos tipo HH:MM:SS o MM:SS (ej. 0:12:30 -> 12.5 min)
+    if ":" in s and "%" not in s:
+        partes_t = [p.strip() for p in s.split(":")]
+        try:
+            nums = [float(p.replace(",", ".")) for p in partes_t]
+            if len(nums) == 3:
+                return nums[0] * 60.0 + nums[1] + nums[2] / 60.0
+            elif len(nums) == 2:
+                return nums[0] + nums[1] / 60.0
+        except Exception:
+            pass
+
     for suf in ["%", "min", "mins", "minutos", "utm"]:
         s = s.replace(suf, "")
     s = s.strip().replace(' ', '')
-    if not s or s.upper() in ['NAN', 'NONE', '-', 'N/A', 'S/I', 'SIN INFORMACIÓN', 'SIN INFORMACION']:
+    if not s:
         return None
     if '.' in s and ',' in s:
         s = s.replace('.', '').replace(',', '.') if s.rfind(',') > s.rfind('.') else s.replace(',', '')
@@ -614,22 +630,19 @@ def _parsear_valor_numerico_sic(val):
     except Exception:
         return None
 
-@st.cache_data(ttl=600)
 def _cargar_umbrales_sic():
     if os.path.exists(RUTA_UMBRALES_SIC):
         with open(RUTA_UMBRALES_SIC, "r", encoding="utf-8") as f:
             return json.load(f)
-    return {"DEFAULT": {"tipo": "MAYOR", "verde": 95.0, "amarillo": 93.0, "rojo_inclusivo": False, "unidad": "%"}}
+    return {}
 
 def _evaluar_kpi_sic(grupo, indicador, valor_raw, umbrales_dict):
     val = _parsear_valor_numerico_sic(valor_raw)
-    if val is None:
-        return "⚪ Sin dato", "", "Sin regla"
 
+    texto_fila = _normalizar_texto_sic(f"{grupo} {indicador}")
     ind_norm = _normalizar_texto_sic(indicador)
     grp_norm = _normalizar_texto_sic(grupo)
 
-    # Ordena claves por longitud descendente para priorizar coincidencias más específicas (ej. "Asistencia PMR ARR s/a" antes que "Asistencia PMR")
     claves_ordenadas = sorted(
         [k for k in umbrales_dict.keys() if k != "DEFAULT"],
         key=lambda x: len(x),
@@ -639,39 +652,42 @@ def _evaluar_kpi_sic(grupo, indicador, valor_raw, umbrales_dict):
     regla = None
     for k in claves_ordenadas:
         k_norm = _normalizar_texto_sic(k)
-        if k_norm in ind_norm or ind_norm in k_norm or k_norm in grp_norm:
+        if k_norm == ind_norm or k_norm == grp_norm or k_norm in texto_fila:
             regla = umbrales_dict[k]
             break
 
     if regla is None:
-        regla = umbrales_dict.get("DEFAULT", {"tipo": "MAYOR", "verde": 95.0, "amarillo": 93.0, "rojo_inclusivo": False, "unidad": "%"})
+        return "⚪ Sin regla", "", "No definido", 0.0
 
-    tipo = str(regla.get("tipo", "MAYOR")).upper()
-    verde = float(regla.get("verde", 95.0))
-    amarillo = float(regla.get("amarillo", 93.0))
-    rojo_inc = bool(regla.get("rojo_inclusivo", False))
-    unidad = str(regla.get("unidad", ""))
+    meta_verde = str(regla.get("meta_verde", ""))
+    if val is None:
+        return "⚪ Sin dato", "", meta_verde, 0.0
 
-    estilo_verde = "background-color: rgba(16, 185, 129, 0.28); color: #34D399; font-weight: bold;"
-    estilo_amarillo = "background-color: rgba(245, 158, 11, 0.28); color: #FBBF24; font-weight: bold;"
-    estilo_rojo = "background-color: rgba(239, 68, 68, 0.28); color: #F87171; font-weight: bold;"
+    estilos = {
+        "VERDE": ("🟢 Cumple", "background-color: rgba(16, 185, 129, 0.28); color: #34D399; font-weight: bold;"),
+        "AMARILLO": ("🟡 Alerta", "background-color: rgba(245, 158, 11, 0.28); color: #FBBF24; font-weight: bold;"),
+        "ROJO": ("🔴 Incumple", "background-color: rgba(239, 68, 68, 0.28); color: #F87171; font-weight: bold;")
+    }
 
-    if tipo == "MENOR":
-        meta_txt = f"≤ {verde:g} {unidad}".strip()
-        if val <= verde:
-            return "🟢 Cumple", estilo_verde, meta_txt
-        es_rojo = (val >= amarillo) if rojo_inc else (val > amarillo)
-        if not es_rojo:
-            return "🟡 Alerta", estilo_amarillo, meta_txt
-        return "🔴 Incumple", estilo_rojo, meta_txt
-    else:
-        meta_txt = f"≥ {verde:g} {unidad}".strip()
-        if val >= verde:
-            return "🟢 Cumple", estilo_verde, meta_txt
-        es_rojo = (val <= amarillo) if rojo_inc else (val < amarillo)
-        if not es_rojo:
-            return "🟡 Alerta", estilo_amarillo, meta_txt
-        return "🔴 Incumple", estilo_rojo, meta_txt
+    for tramo in regla.get("tramos", []):
+        cumple_min = True
+        if "min" in tramo and tramo["min"] is not None:
+            m_min = float(tramo["min"])
+            cumple_min = (val >= m_min) if tramo.get("min_inc", True) else (val > m_min)
+
+        cumple_max = True
+        if "max" in tramo and tramo["max"] is not None:
+            m_max = float(tramo["max"])
+            cumple_max = (val <= m_max) if tramo.get("max_inc", True) else (val < m_max)
+
+        if cumple_min and cumple_max:
+            nivel = str(tramo.get("nivel", "VERDE")).upper()
+            utm = float(tramo.get("utm", 0.0))
+            etq_tramo = str(tramo.get("etiqueta", meta_verde))
+            estado_txt, css_txt = estilos.get(nivel, ("⚪ Sin dato", ""))
+            return estado_txt, css_txt, etq_tramo, utm
+
+    return "⚪ Fuera de rango", "", meta_verde, 0.0
 
 @st.cache_data(ttl=600)
 def cargar_datos_niveles_servicio(nombre_hoja="NIVELES DE SERVICIO"):
@@ -929,7 +945,6 @@ with tab_resumen_amb:
                 col_tot_emb = next((c for c in df_pax.columns if "EMBARCADOS" in c.upper()), None)
                 col_tot_aju = next((c for c in df_pax.columns if "AJUSTADOS" in c.upper()), None)
 
-                # --- DOBLE FILTRO: AÑO Y MES ---
                 f_pax1, f_pax2 = st.columns(2)
                 with f_pax1:
                     anios_disp = sorted(df_pax["Año_Filtro"].dropna().unique().tolist(), reverse=True)
@@ -959,7 +974,6 @@ with tab_resumen_amb:
                     df_pax_filt = df_base_meses.copy()
                     etiqueta_periodo_pax = "Acumulado Histórico" if anio_sel == "Todos los Años" else f"Año {anio_sel}"
 
-                # --- BLOQUE KPI: TOTAL HISTÓRICO / PERÍODO FILTRADO ---
                 tot_dom = pd.to_numeric(df_pax_filt[col_tot_dom], errors="coerce").fillna(0).sum() if col_tot_dom else 0.0
                 tot_int = pd.to_numeric(df_pax_filt[col_tot_int], errors="coerce").fillna(0).sum() if col_tot_int else 0.0
                 tot_emb = pd.to_numeric(df_pax_filt[col_tot_emb], errors="coerce").fillna(0).sum() if col_tot_emb else 0.0
@@ -1254,37 +1268,38 @@ with tab_resumen_amb:
                     _evaluar_kpi_sic(grp, ind, val, umbrales_sic)
                     for grp, ind, val in zip(df_sic_vista["GRUPO"], df_sic_vista["INDICADOR"], df_sic_vista[mes_sic_sel])
                 ]
-                df_sic_vista["Meta Verde"] = [e[2] for e in evaluaciones]
+                df_sic_vista["Tramo Evaluado"] = [e[2] for e in evaluaciones]
+                df_sic_vista["Multa Tramo (UTM)"] = [e[3] for e in evaluaciones]
                 df_sic_vista["Estado"] = [e[0] for e in evaluaciones]
                 df_sic_vista["_estilo"] = [e[1] for e in evaluaciones]
 
                 if estado_sic_sel != "TODOS":
                     df_sic_vista = df_sic_vista[df_sic_vista["Estado"] == estado_sic_sel].copy()
 
-                cant_total = len(df_sic_vista)
                 cant_verde = len(df_sic_vista[df_sic_vista["Estado"] == "🟢 Cumple"])
                 cant_amarillo = len(df_sic_vista[df_sic_vista["Estado"] == "🟡 Alerta"])
                 cant_rojo = len(df_sic_vista[df_sic_vista["Estado"] == "🔴 Incumple"])
+                utm_tramo_total = df_sic_vista["Multa Tramo (UTM)"].sum()
 
                 st.subheader(f"📊 Semáforo Niveles de Servicio — {mes_sic_sel}")
                 s1, s2, s3, s4 = st.columns(4)
-                s1.metric("📋 Indicadores Evaluados", cant_total)
-                s2.metric("🟢 Cumplen Meta", cant_verde)
-                s3.metric("🟡 En Alerta", cant_amarillo)
-                s4.metric("🔴 Incumplen", cant_rojo)
+                s1.metric("🟢 Cumplen (Verde)", cant_verde)
+                s2.metric("🟡 Alerta (Amarillo)", cant_amarillo)
+                s3.metric("🔴 Incumplen (Rojo)", cant_rojo)
+                s4.metric("⚖️ Multa Tramo (UTM)", f"{utm_tramo_total:,.1f} UTM")
 
                 st.divider()
 
                 st.subheader(f"📋 Detalle de Indicadores SIC-NS ({mes_sic_sel})")
                 estilos_lista = df_sic_vista["_estilo"].tolist()
                 df_sic_tabla = df_sic_vista.drop(columns=["_estilo"], errors="ignore").reset_index(drop=True)
+                df_sic_tabla["Multa Tramo (UTM)"] = df_sic_tabla["Multa Tramo (UTM)"].apply(lambda x: f"{x:g} UTM")
 
                 def _pintar_celdas_sic(df_in):
                     df_styles = pd.DataFrame("", index=df_in.index, columns=df_in.columns)
-                    if mes_sic_sel in df_styles.columns:
-                        df_styles[mes_sic_sel] = estilos_lista
-                    if "Estado" in df_styles.columns:
-                        df_styles["Estado"] = estilos_lista
+                    for col_colorear in [mes_sic_sel, "Tramo Evaluado", "Multa Tramo (UTM)", "Estado"]:
+                        if col_colorear in df_styles.columns:
+                            df_styles[col_colorear] = estilos_lista
                     return df_styles
 
                 st.dataframe(
