@@ -1,107 +1,139 @@
 {
-  "DEFAULT": {
-    "tipo": "MAYOR",
-    "verde": 95.0,
-    "amarillo": 93.0,
-    "rojo_inclusivo": false,
-    "unidad": "%"
-  },
   "Buses Desembarque": {
-    "tipo": "MENOR",
-    "verde": 10.0,
-    "amarillo": 60.0,
-    "rojo_inclusivo": false,
-    "unidad": "min"
+    "unidad": "min",
+    "meta_verde": "u <= 10 min",
+    "tramos": [
+      { "max": 10.0, "max_inc": true, "nivel": "VERDE", "utm": 0.0, "etiqueta": "u <= 10 min" },
+      { "min": 10.0, "min_inc": false, "max": 20.0, "max_inc": true, "nivel": "AMARILLO", "utm": 2.0, "etiqueta": "10 min < u <= 20 min" },
+      { "min": 20.0, "min_inc": false, "max": 60.0, "max_inc": true, "nivel": "AMARILLO", "utm": 4.0, "etiqueta": "20 min < u <= 60 min" },
+      { "min": 60.0, "min_inc": false, "nivel": "ROJO", "utm": 10.0, "etiqueta": "u > 60 min" }
+    ]
   },
   "Buses Embarque": {
-    "tipo": "MENOR",
-    "verde": 5.0,
-    "amarillo": 30.0,
-    "rojo_inclusivo": false,
-    "unidad": "min"
+    "unidad": "min",
+    "meta_verde": "u <= 5 min",
+    "tramos": [
+      { "max": 5.0, "max_inc": true, "nivel": "VERDE", "utm": 0.0, "etiqueta": "u <= 5 min" },
+      { "min": 5.0, "min_inc": false, "max": 10.0, "max_inc": true, "nivel": "AMARILLO", "utm": 2.0, "etiqueta": "5 min < u <= 10 min" },
+      { "min": 10.0, "min_inc": false, "max": 30.0, "max_inc": true, "nivel": "AMARILLO", "utm": 4.0, "etiqueta": "10 min < u <= 30 min" },
+      { "min": 30.0, "min_inc": false, "nivel": "ROJO", "utm": 10.0, "etiqueta": "u > 30 min" }
+    ]
   },
   "Transporte de Equipaje": {
-    "tipo": "MENOR",
-    "verde": 5.0,
-    "amarillo": 10.0,
-    "rojo_inclusivo": true,
-    "unidad": "min"
+    "unidad": "min",
+    "meta_verde": "u <= 5 min",
+    "tramos": [
+      { "max": 5.0, "max_inc": true, "nivel": "VERDE", "utm": 0.0, "etiqueta": "u <= 5 min" },
+      { "min": 5.0, "min_inc": false, "max": 10.0, "max_inc": false, "nivel": "AMARILLO", "utm": 1.0, "etiqueta": "5 min < u < 10 min" },
+      { "min": 10.0, "min_inc": true, "nivel": "ROJO", "utm": 2.0, "etiqueta": "u >= 10 min" }
+    ]
   },
   "Equipos Electromecánicos": {
-    "tipo": "MAYOR",
-    "verde": 95.0,
-    "amarillo": 93.0,
-    "rojo_inclusivo": false,
-    "unidad": "%"
+    "unidad": "%",
+    "meta_verde": "u >= 95%",
+    "tramos": [
+      { "min": 95.0, "min_inc": true, "nivel": "VERDE", "utm": 0.0, "etiqueta": "u >= 95%" },
+      { "min": 93.0, "min_inc": true, "max": 95.0, "max_inc": false, "nivel": "AMARILLO", "utm": 10.0, "etiqueta": "93% <= u < 95%" },
+      { "max": 93.0, "max_inc": false, "nivel": "ROJO", "utm": 20.0, "etiqueta": "u < 93%" }
+    ]
   },
   "GIDS": {
-    "tipo": "MAYOR",
-    "verde": 55.0,
-    "amarillo": 50.0,
-    "rojo_inclusivo": false,
-    "unidad": "min"
+    "unidad": "min",
+    "meta_verde": "u >= 55 min",
+    "tramos": [
+      { "min": 55.0, "min_inc": true, "nivel": "VERDE", "utm": 0.0, "etiqueta": "u >= 55 min" },
+      { "min": 50.0, "min_inc": true, "max": 55.0, "max_inc": false, "nivel": "AMARILLO", "utm": 1.5, "etiqueta": "55 min > u >= 50 min" },
+      { "max": 50.0, "max_inc": false, "nivel": "ROJO", "utm": 3.0, "etiqueta": "u < 50 min" }
+    ]
   },
   "BIDS": {
-    "tipo": "MENOR",
-    "verde": 10.0,
-    "amarillo": 20.0,
-    "rojo_inclusivo": false,
-    "unidad": "min"
+    "unidad": "min",
+    "meta_verde": "u <= 10 min",
+    "tramos": [
+      { "max": 10.0, "max_inc": true, "nivel": "VERDE", "utm": 0.0, "etiqueta": "u <= 10 min" },
+      { "min": 10.0, "min_inc": false, "max": 20.0, "max_inc": true, "nivel": "AMARILLO", "utm": 1.5, "etiqueta": "10 min < u <= 20 min" },
+      { "min": 20.0, "min_inc": false, "nivel": "ROJO", "utm": 3.0, "etiqueta": "u > 20 min" }
+    ]
   },
   "FIDS Nacionales": {
-    "tipo": "MAYOR",
-    "verde": 110.0,
-    "amarillo": 100.0,
-    "rojo_inclusivo": false,
-    "unidad": "min"
+    "unidad": "min",
+    "meta_verde": "u >= 110 min",
+    "tramos": [
+      { "min": 110.0, "min_inc": true, "nivel": "VERDE", "utm": 0.0, "etiqueta": "u >= 110 min" },
+      { "min": 100.0, "min_inc": true, "max": 110.0, "max_inc": false, "nivel": "AMARILLO", "utm": 1.5, "etiqueta": "110 min > u >= 100 min" },
+      { "max": 100.0, "max_inc": false, "nivel": "ROJO", "utm": 3.0, "etiqueta": "u < 100 min" }
+    ]
   },
   "FIDS Internacionales": {
-    "tipo": "MAYOR",
-    "verde": 200.0,
-    "amarillo": 195.0,
-    "rojo_inclusivo": false,
-    "unidad": "min"
+    "unidad": "min",
+    "meta_verde": "u >= 200 min",
+    "tramos": [
+      { "min": 200.0, "min_inc": true, "nivel": "VERDE", "utm": 0.0, "etiqueta": "u >= 200 min" },
+      { "min": 195.0, "min_inc": true, "max": 200.0, "max_inc": false, "nivel": "AMARILLO", "utm": 1.5, "etiqueta": "200 min > u >= 195 min" },
+      { "max": 195.0, "max_inc": false, "nivel": "ROJO", "utm": 3.0, "etiqueta": "u < 195 min" }
+    ]
   },
   "Asistencia PMR ARR s/a": {
-    "tipo": "MENOR",
-    "verde": 25.0,
-    "amarillo": 35.0,
-    "rojo_inclusivo": false,
-    "unidad": "min"
+    "unidad": "min",
+    "meta_verde": "u <= 25 min",
+    "tramos": [
+      { "max": 25.0, "max_inc": true, "nivel": "VERDE", "utm": 0.0, "etiqueta": "u <= 25 min" },
+      { "min": 25.0, "min_inc": false, "max": 35.0, "max_inc": true, "nivel": "AMARILLO", "utm": 2.0, "etiqueta": "25 min < u <= 35 min" },
+      { "min": 35.0, "min_inc": false, "nivel": "ROJO", "utm": 4.0, "etiqueta": "u > 35 min" }
+    ]
   },
   "Asistencia PMR DEP s/a": {
-    "tipo": "MENOR",
-    "verde": 25.0,
-    "amarillo": 35.0,
-    "rojo_inclusivo": false,
-    "unidad": "min"
+    "unidad": "min",
+    "meta_verde": "u <= 25 min",
+    "tramos": [
+      { "max": 25.0, "max_inc": true, "nivel": "VERDE", "utm": 0.0, "etiqueta": "u <= 25 min" },
+      { "min": 25.0, "min_inc": false, "max": 35.0, "max_inc": true, "nivel": "AMARILLO", "utm": 2.0, "etiqueta": "25 min < u <= 35 min" },
+      { "min": 35.0, "min_inc": false, "nivel": "ROJO", "utm": 4.0, "etiqueta": "u > 35 min" }
+    ]
   },
-  "Asistencia PMR": {
-    "tipo": "MENOR",
-    "verde": 25.0,
-    "amarillo": 35.0,
-    "rojo_inclusivo": false,
-    "unidad": "min"
+  "Asistencia PMR ARR c/a": {
+    "unidad": "min",
+    "meta_verde": "u <= 25 min",
+    "tramos": [
+      { "max": 25.0, "max_inc": true, "nivel": "VERDE", "utm": 0.0, "etiqueta": "u <= 25 min" },
+      { "min": 25.0, "min_inc": false, "max": 35.0, "max_inc": true, "nivel": "AMARILLO", "utm": 2.0, "etiqueta": "25 min < u <= 35 min" },
+      { "min": 35.0, "min_inc": false, "nivel": "ROJO", "utm": 4.0, "etiqueta": "u > 35 min" }
+    ]
+  },
+  "Asistencia PMR DEP c/a": {
+    "unidad": "min",
+    "meta_verde": "u <= 25 min",
+    "tramos": [
+      { "max": 25.0, "max_inc": true, "nivel": "VERDE", "utm": 0.0, "etiqueta": "u <= 25 min" },
+      { "min": 25.0, "min_inc": false, "max": 35.0, "max_inc": true, "nivel": "AMARILLO", "utm": 2.0, "etiqueta": "25 min < u <= 35 min" },
+      { "min": 35.0, "min_inc": false, "nivel": "ROJO", "utm": 4.0, "etiqueta": "u > 35 min" }
+    ]
   },
   "Condiciones Ambientales - Humedad": {
-    "tipo": "MAYOR",
-    "verde": 95.0,
-    "amarillo": 93.0,
-    "rojo_inclusivo": false,
-    "unidad": "%"
+    "unidad": "%",
+    "meta_verde": "u >= 95%",
+    "tramos": [
+      { "min": 95.0, "min_inc": true, "nivel": "VERDE", "utm": 0.0, "etiqueta": "u >= 95%" },
+      { "min": 93.0, "min_inc": true, "max": 95.0, "max_inc": false, "nivel": "AMARILLO", "utm": 10.0, "etiqueta": "93% <= u < 95%" },
+      { "max": 93.0, "max_inc": false, "nivel": "ROJO", "utm": 20.0, "etiqueta": "u < 93%" }
+    ]
   },
   "Condiciones Ambientales - Luminosidad": {
-    "tipo": "MAYOR",
-    "verde": 95.0,
-    "amarillo": 93.0,
-    "rojo_inclusivo": false,
-    "unidad": "%"
+    "unidad": "%",
+    "meta_verde": "u >= 95%",
+    "tramos": [
+      { "min": 95.0, "min_inc": true, "nivel": "VERDE", "utm": 0.0, "etiqueta": "u >= 95%" },
+      { "min": 93.0, "min_inc": true, "max": 95.0, "max_inc": false, "nivel": "AMARILLO", "utm": 10.0, "etiqueta": "93% <= u < 95%" },
+      { "max": 93.0, "max_inc": false, "nivel": "ROJO", "utm": 20.0, "etiqueta": "u < 93%" }
+    ]
   },
   "Condiciones Ambientales - Temperatura": {
-    "tipo": "MAYOR",
-    "verde": 95.0,
-    "amarillo": 93.0,
-    "rojo_inclusivo": false,
-    "unidad": "%"
+    "unidad": "%",
+    "meta_verde": "u >= 95%",
+    "tramos": [
+      { "min": 95.0, "min_inc": true, "nivel": "VERDE", "utm": 0.0, "etiqueta": "u >= 95%" },
+      { "min": 93.0, "min_inc": true, "max": 95.0, "max_inc": false, "nivel": "AMARILLO", "utm": 10.0, "etiqueta": "93% <= u < 95%" },
+      { "max": 93.0, "max_inc": false, "nivel": "ROJO", "utm": 20.0, "etiqueta": "u < 93%" }
+    ]
   }
 }
