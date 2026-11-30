@@ -639,22 +639,33 @@ def _cargar_umbrales_sic():
 def _evaluar_kpi_sic(grupo, indicador, valor_raw, umbrales_dict):
     val = _parsear_valor_numerico_sic(valor_raw)
 
-    texto_fila = _normalizar_texto_sic(f"{grupo} {indicador}")
     ind_norm = _normalizar_texto_sic(indicador)
     grp_norm = _normalizar_texto_sic(grupo)
 
-    claves_ordenadas = sorted(
-        [k for k in umbrales_dict.keys() if k != "DEFAULT"],
-        key=lambda x: len(x),
-        reverse=True
-    )
+    # Construir lista de pares (patron_normalizado, regla) ordenada del patrón más largo al más corto
+    patrones = []
+    for k, regla_cfg in umbrales_dict.items():
+        if k == "DEFAULT":
+            continue
+        patrones.append((_normalizar_texto_sic(k), regla_cfg))
+        for al in regla_cfg.get("alias", []):
+            patrones.append((_normalizar_texto_sic(al), regla_cfg))
+
+    patrones.sort(key=lambda x: len(x[0]), reverse=True)
 
     regla = None
-    for k in claves_ordenadas:
-        k_norm = _normalizar_texto_sic(k)
-        if k_norm == ind_norm or k_norm == grp_norm or k_norm in texto_fila:
-            regla = umbrales_dict[k]
+    # 1. Priorizar coincidencia en INDICADOR
+    for pat, regla_cfg in patrones:
+        if pat and pat in ind_norm:
+            regla = regla_cfg
             break
+
+    # 2. Si no hubo match en INDICADOR, buscar en GRUPO
+    if regla is None:
+        for pat, regla_cfg in patrones:
+            if pat and pat in grp_norm:
+                regla = regla_cfg
+                break
 
     if regla is None:
         return "⚪ Sin regla", "", "No definido", 0.0
@@ -691,12 +702,75 @@ def _evaluar_kpi_sic(grupo, indicador, valor_raw, umbrales_dict):
 
 @st.cache_data(ttl=600)
 def cargar_datos_niveles_servicio(nombre_hoja="NIVELES DE SERVICIO"):
-    df = _leer_hoja_resumen_amb(nombre_hoja, usar_valores_formateados=True)
-    if df.empty:
-        return df, []
+    try:
+        gc = _obtener_cliente_gspread()
+        sh = gc.open_by_key(ID_RESUMEN_AMB)
+        worksheet = sh.worksheet(nombre_hoja)
+        filas_raw = worksheet.get_all_values()
+    except gspread.exceptions.APIError as e:
+        if "400" in str(e):
+            creds = _obtener_credenciales_drive()
+            session = AuthorizedSession(creds)
+            url = f"https://www.googleapis.com/drive/v3/files/{ID_RESUMEN_AMB}?alt=media"
+            resp = session.get(url, timeout=20)
+            resp.raise_for_status()
+            df_xl = pd.read_excel(io.BytesIO(resp.content), sheet_name=nombre_hoja, header=None).fillna("")
+            filas_raw = df_xl.values.tolist()
+        else:
+            raise e
 
-    df.columns = [_normalizar_encabezado_mes_sic(c) for c in df.columns]
-    df = df.loc[:, ~df.columns.str.upper().str.startswith("UNNAMED")].copy()
+    if not filas_raw or len(filas_raw) < 2:
+        return pd.DataFrame(), []
+
+    # 1. Buscar automáticamente la fila donde aparecen GRUPO e INDICADOR
+    idx_header = None
+    for i, fila in enumerate(filas_raw[:15]):
+        fila_up = [str(c).strip().upper() for c in fila]
+        if "GRUPO" in fila_up and "INDICADOR" in fila_up:
+            idx_header = i
+            break
+
+    if idx_header is None:
+        for i, fila in enumerate(filas_raw[:15]):
+            fila_up = [str(c).strip().upper() for c in fila]
+            if "INDICADOR" in fila_up:
+                idx_header = i
+                break
+
+    if idx_header is None:
+        return pd.DataFrame(), []
+
+    fila_enc = [_normalizar_encabezado_mes_sic(c) for c in filas_raw[idx_header]]
+
+    # 2. Si hay una fila superior con años (ej. 2024, 2025, 2026 combinados), propagarlos
+    fila_anios = [""] * len(fila_enc)
+    if idx_header > 0:
+        anio_actual = ""
+        for j, celda in enumerate(filas_raw[idx_header - 1]):
+            val_a = str(celda).strip().replace(".0", "")
+            if val_a.isdigit() and len(val_a) == 4:
+                anio_actual = val_a
+            fila_anios[j] = anio_actual
+
+    encabezados_finales = []
+    vistos = {}
+    for j, col in enumerate(fila_enc):
+        col_clean = col.strip()
+        if not col_clean:
+            col_clean = f"COL_{j}"
+        if col_clean.upper() not in ["GRUPO", "INDICADOR"] and not any(y in col_clean for y in ["2023", "2024", "2025", "2026", "2027"]):
+            if fila_anios[j]:
+                col_clean = f"{col_clean.upper()} {fila_anios[j]}"
+
+        if col_clean in vistos:
+            vistos[col_clean] += 1
+            col_clean = f"{col_clean}_{vistos[col_clean]}"
+        else:
+            vistos[col_clean] = 0
+        encabezados_finales.append(col_clean)
+
+    df = pd.DataFrame(filas_raw[idx_header + 1:], columns=encabezados_finales)
+    df = df.loc[:, ~df.columns.str.upper().str.startswith("COL_")].copy()
     df = df.fillna("").astype(str).apply(lambda col: col.str.strip())
     df = df[df.apply(lambda row: any(v not in ["", "nan", "None"] for v in row), axis=1)].reset_index(drop=True)
 
@@ -710,6 +784,9 @@ def cargar_datos_niveles_servicio(nombre_hoja="NIVELES DE SERVICIO"):
 
     if col_ind and col_ind != "INDICADOR":
         df = df.rename(columns={col_ind: "INDICADOR"})
+
+    if "INDICADOR" in df.columns:
+        df = df[df["INDICADOR"] != ""].reset_index(drop=True)
 
     cols_fijas = {"GRUPO", "INDICADOR"}
     cols_meses = [c for c in df.columns if c not in cols_fijas]
@@ -1253,7 +1330,7 @@ with tab_resumen_amb:
                 with f_sic3:
                     estado_sic_sel = st.selectbox(
                         "🚦 Filtrar por Cumplimiento:",
-                        ["TODOS", "🟢 Cumple", "🟡 Alerta", "🔴 Incumple", "⚪ Sin dato"],
+                        ["TODOS", "🟢 Cumple", "🟡 Alerta", "🔴 Incumple", "⚪ Sin dato", "⚪ Sin regla"],
                         key="estado_niveles_servicio"
                     )
 
