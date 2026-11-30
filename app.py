@@ -406,7 +406,7 @@ def cargar_datos_correspondencia():
 
     return df
 
-# --- 5. RESUMEN AMB (PASAJEROS Y MANO DE OBRA) ---
+# --- 5. RESUMEN AMB (PASAJEROS, MANO DE OBRA Y NIVELES DE SERVICIO SIC-NS) ---
 def _limpiar_numero_pax(val, corregir_miles_sheet=False):
     if isinstance(val, (int, float)):
         num = float(val)
@@ -468,7 +468,7 @@ def _mes_a_numero(mes_val):
     return mapa_meses.get(s, mapa_meses.get(s[:3], 0))
 
 @st.cache_data(ttl=600)
-def _leer_hoja_resumen_amb(nombre_hoja):
+def _leer_hoja_resumen_amb(nombre_hoja, usar_valores_formateados=False):
     try:
         gc = _obtener_cliente_gspread()
         sh = gc.open_by_key(ID_RESUMEN_AMB)
@@ -476,6 +476,8 @@ def _leer_hoja_resumen_amb(nombre_hoja):
         datos_crudos = worksheet.get_all_values()
         if not datos_crudos or len(datos_crudos) < 2:
             return pd.DataFrame()
+        if usar_valores_formateados:
+            return pd.DataFrame(datos_crudos[1:], columns=datos_crudos[0])
         datos_puros = worksheet.get_all_values(value_render_option='UNFORMATTED_VALUE')
         return pd.DataFrame(datos_puros[1:], columns=datos_crudos[0])
     except gspread.exceptions.APIError as e:
@@ -572,6 +574,62 @@ def cargar_datos_mano_obra(nombre_hoja="MANO DE OBRA"):
     df["Periodo"] = df["AÑO"] + "-" + df["Mes_Num"].astype(str).str.zfill(2) + " (" + df["MES"] + ")"
 
     return df.sort_values("Orden_Periodo").reset_index(drop=True)
+
+def _normalizar_encabezado_mes_sic(col):
+    meses_full = [
+        "ENERO", "FEBRERO", "MARZO", "ABRIL", "MAYO", "JUNIO",
+        "JULIO", "AGOSTO", "SEPTIEMBRE", "OCTUBRE", "NOVIEMBRE", "DICIEMBRE"
+    ]
+    if isinstance(col, pd.Timestamp):
+        return f"{meses_full[col.month - 1]} {col.year}"
+    s = " ".join(str(col).replace('\n', ' ').strip().split())
+    try:
+        dt = pd.to_datetime(s, format="%Y-%m-%d %H:%M:%S")
+        return f"{meses_full[dt.month - 1]} {dt.year}"
+    except Exception:
+        return s
+
+def _parsear_valor_numerico_sic(val):
+    if pd.isna(val):
+        return None
+    s = str(val).strip().replace('%', '').replace(' ', '')
+    if not s or s.upper() in ['NAN', 'NONE', '-', 'N/A', 'S/I', 'SIN INFORMACIÓN']:
+        return None
+    if '.' in s and ',' in s:
+        s = s.replace('.', '').replace(',', '.') if s.rfind(',') > s.rfind('.') else s.replace(',', '')
+    elif ',' in s:
+        s = s.replace(',', '.')
+    try:
+        return float(s)
+    except Exception:
+        return None
+
+@st.cache_data(ttl=600)
+def cargar_datos_niveles_servicio(nombre_hoja="NIVELES DE SERVICIO"):
+    df = _leer_hoja_resumen_amb(nombre_hoja, usar_valores_formateados=True)
+    if df.empty:
+        return df, []
+
+    df.columns = [_normalizar_encabezado_mes_sic(c) for c in df.columns]
+    df = df.loc[:, ~df.columns.str.upper().str.startswith("UNNAMED")].copy()
+    df = df.fillna("").astype(str).apply(lambda col: col.str.strip())
+    df = df[df.apply(lambda row: any(v not in ["", "nan", "None"] for v in row), axis=1)].reset_index(drop=True)
+
+    col_grupo = next((c for c in df.columns if c.upper() == "GRUPO"), None)
+    col_ind = next((c for c in df.columns if c.upper() == "INDICADOR"), None)
+
+    if col_grupo:
+        df["GRUPO"] = df[col_grupo].replace("", pd.NA).ffill().fillna("SIN GRUPO")
+    else:
+        df["GRUPO"] = "SIN GRUPO"
+
+    if col_ind and col_ind != "INDICADOR":
+        df = df.rename(columns={col_ind: "INDICADOR"})
+
+    cols_fijas = {"GRUPO", "INDICADOR"}
+    cols_meses = [c for c in df.columns if c not in cols_fijas]
+
+    return df, cols_meses
 
 # ==========================================
 # FUNCIONES GENERADORAS DE INFORMES WORD
@@ -782,9 +840,10 @@ tab_resumen_amb, tab_paco, tab_extintores, tab_multas, tab_correspondencia = st.
 with tab_resumen_amb:
     st.header("📊 Resumen AMB")
 
-    subtab_pax, subtab_mo = st.tabs([
+    subtab_pax, subtab_mo, subtab_sic = st.tabs([
         "🛫 Pasajeros Embarcados (DGAC)",
-        "👷 Evolutivo Mano de Obra"
+        "👷 Evolutivo Mano de Obra",
+        "🎯 Niveles de Servicio (SIC-NS)"
     ])
 
     # --- SUB-PESTAÑA 1: PASAJEROS EMBARCADOS DGAC ---
@@ -1080,6 +1139,126 @@ with tab_resumen_amb:
 
         except Exception as e:
             st.error(f"Error en el módulo Resumen AMB (Mano de Obra): {e}")
+
+    # --- SUB-PESTAÑA 3: NIVELES DE SERVICIO (SIC-NS) ---
+    with subtab_sic:
+        try:
+            df_sic, meses_sic = cargar_datos_niveles_servicio("NIVELES DE SERVICIO")
+
+            if df_sic.empty or not meses_sic:
+                st.warning("La hoja 'NIVELES DE SERVICIO' se conectó correctamente, pero no se encontraron columnas de meses o registros.")
+            else:
+                f_sic1, f_sic2 = st.columns(2)
+                with f_sic1:
+                    meses_sic_opciones = meses_sic[::-1]
+                    mes_sic_sel = st.selectbox(
+                        "📅 Mes en Consulta:",
+                        meses_sic_opciones,
+                        index=0,
+                        key="mes_niveles_servicio"
+                    )
+
+                with f_sic2:
+                    grupos_sic = sorted(df_sic["GRUPO"].dropna().unique().tolist())
+                    grupo_sic_sel = st.selectbox(
+                        "🗂️ Filtrar por Grupo:",
+                        ["TODOS (Consolidado)"] + grupos_sic,
+                        key="grupo_niveles_servicio"
+                    )
+
+                df_sic_filt = df_sic.copy()
+                if grupo_sic_sel != "TODOS (Consolidado)":
+                    df_sic_filt = df_sic_filt[df_sic_filt["GRUPO"] == grupo_sic_sel].copy()
+
+                cols_vista_sic = [c for c in ["GRUPO", "INDICADOR", mes_sic_sel] if c in df_sic_filt.columns]
+                df_sic_vista = df_sic_filt[cols_vista_sic].copy()
+
+                df_sic_vista["Valor_Num"] = df_sic_vista[mes_sic_sel].apply(_parsear_valor_numerico_sic)
+                con_dato = df_sic_vista[df_sic_vista[mes_sic_sel].astype(str).str.strip().ne("")]
+                es_porcentaje = df_sic_vista[mes_sic_sel].astype(str).str.contains("%", na=False).any()
+
+                st.subheader(f"📊 Resumen Niveles de Servicio — {mes_sic_sel}")
+                s1, s2, s3 = st.columns(3)
+                s1.metric("📋 Total Indicadores", len(df_sic_vista))
+                s2.metric("✅ Indicadores Informados", len(con_dato))
+                if df_sic_vista["Valor_Num"].notna().any():
+                    prom_val = df_sic_vista["Valor_Num"].mean()
+                    sufijo = "%" if es_porcentaje else ""
+                    s3.metric("📈 Promedio General", f"{prom_val:,.2f}{sufijo}".replace(",", "."))
+                else:
+                    s3.metric("🗂️ Grupos Evaluados", df_sic_vista["GRUPO"].nunique())
+
+                st.divider()
+
+                # Gráfico por Grupo si hay valores numéricos
+                df_num_grupo = df_sic_vista.dropna(subset=["Valor_Num"])
+                if not df_num_grupo.empty and df_num_grupo["GRUPO"].nunique() > 1:
+                    st.subheader(f"📊 Promedio por Grupo ({mes_sic_sel})")
+                    resumen_grupo_sic = (
+                        df_num_grupo.groupby("GRUPO", as_index=False)["Valor_Num"]
+                        .mean()
+                        .sort_values("Valor_Num", ascending=True)
+                    )
+                    fig_sic = px.bar(
+                        resumen_grupo_sic,
+                        x="Valor_Num",
+                        y="GRUPO",
+                        orientation="h",
+                        text_auto=".2f",
+                        color="Valor_Num",
+                        color_continuous_scale="Blues"
+                    )
+                    fig_sic.update_layout(
+                        xaxis_title="Promedio" + (" (%)" if es_porcentaje else ""),
+                        yaxis_title="",
+                        coloraxis_showscale=False,
+                        margin=dict(l=10, r=10, t=20, b=10)
+                    )
+                    st.plotly_chart(fig_sic, use_container_width=True)
+                    st.divider()
+
+                st.subheader(f"📋 Detalle de Indicadores SIC-NS ({mes_sic_sel})")
+                df_sic_tabla = df_sic_vista.drop(columns=["Valor_Num"], errors="ignore")
+                st.dataframe(df_sic_tabla, use_container_width=True, hide_index=True)
+
+                with st.expander("📅 Ver matriz histórica completa (Enero 2024 - Octubre 2026)"):
+                    st.dataframe(df_sic_filt, use_container_width=True, hide_index=True)
+
+                c_sic1, c_sic2 = st.columns(2)
+                etiqueta_sic = f"{mes_sic_sel}_{grupo_sic_sel}".replace(" ", "_").replace("(", "").replace(")", "")
+
+                with c_sic1:
+                    buffer_excel_sic_mes = io.BytesIO()
+                    with pd.ExcelWriter(buffer_excel_sic_mes, engine="openpyxl") as writer:
+                        df_sic_tabla.to_excel(writer, index=False, sheet_name="SIC_NS_Mes")
+                    buffer_excel_sic_mes.seek(0)
+
+                    st.download_button(
+                        label=f"📥 Descargar Excel Mes ({mes_sic_sel})",
+                        data=buffer_excel_sic_mes,
+                        file_name=f"Niveles_Servicio_SIC_NS_{etiqueta_sic}.xlsx",
+                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        use_container_width=True,
+                        key="btn_excel_sic_mes"
+                    )
+
+                with c_sic2:
+                    buffer_excel_sic_all = io.BytesIO()
+                    with pd.ExcelWriter(buffer_excel_sic_all, engine="openpyxl") as writer:
+                        df_sic_filt.to_excel(writer, index=False, sheet_name="SIC_NS_Historico")
+                    buffer_excel_sic_all.seek(0)
+
+                    st.download_button(
+                        label="📥 Descargar Matriz Histórica Completa (Excel)",
+                        data=buffer_excel_sic_all,
+                        file_name="Niveles_Servicio_SIC_NS_Historico.xlsx",
+                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        use_container_width=True,
+                        key="btn_excel_sic_all"
+                    )
+
+        except Exception as e:
+            st.error(f"Error en el módulo Niveles de Servicio (SIC-NS): {e}")
 
 # ==========================================
 # MÓDULO 2: FISCALIZACIÓN PACO
