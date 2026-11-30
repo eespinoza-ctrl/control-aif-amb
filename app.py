@@ -578,6 +578,35 @@ def cargar_datos_mano_obra(nombre_hoja="MANO DE OBRA"):
 
     return df.sort_values("Orden_Periodo").reset_index(drop=True)
 
+ALIAS_RESPALDO_SIC = {
+    "buses desembarque": ["desembarques remoto", "desembarque remoto", "desembarques", "desembarque"],
+    "buses embarque": ["embarques remoto", "embarque remoto", "embarques", "embarque"],
+    "transporte de equipaje": ["presencia de carros", "entrega de equipaje", "carros portaequipaje", "equipaje"],
+    "equipos electromecanicos": [
+        "sistemas electromecanicos", "electromecanicos", "disponibilidad servicios electromecanicos",
+        "ascensores", "escaleras mecanicas", "monozonales",
+        "puentes de embarque", "puertas automaticas", "veredas rodantes"
+    ],
+    "gids": ["gids"],
+    "bids": ["bids"],
+    "fids nacionales": ["fids nacionales", "fids nacional"],
+    "fids internacionales": ["fids internacionales", "fids internacional"],
+    "asistencia pmr": ["asistencia pmr", "pmr arr s/a", "pmr dep s/a", "pmr arr c/a", "pmr dep c/a", "pmr arr", "pmr dep", "pmr"],
+    "condiciones ambientales humedad": ["humedad"],
+    "condiciones ambientales luminosidad": ["luminosidad", "iluminacion"],
+    "condiciones ambientales temperatura": ["temperatura"]
+}
+
+REGLA_NO_MULTABLE_DEFECTO = {
+    "multable": False,
+    "unidad": "%",
+    "meta_verde": "u >= 95%",
+    "tramos": [
+        {"min": 95.0, "min_inc": True, "nivel": "VERDE", "utm": 0.0, "etiqueta": "u >= 95%"},
+        {"max": 95.0, "max_inc": False, "nivel": "AMARILLO", "utm": 0.0, "etiqueta": "u < 95% (Alerta)"}
+    ]
+}
+
 def _normalizar_texto_sic(txt):
     s = unicodedata.normalize("NFKD", str(txt)).encode("ascii", "ignore").decode("utf-8")
     s = s.replace("-", " ").replace("_", " ")
@@ -631,25 +660,38 @@ def _parsear_valor_numerico_sic(val):
         return None
 
 def _cargar_umbrales_sic():
-    if os.path.exists(RUTA_UMBRALES_SIC):
-        with open(RUTA_UMBRALES_SIC, "r", encoding="utf-8") as f:
+    ruta_real = RUTA_UMBRALES_SIC
+    if not os.path.exists(ruta_real):
+        for archivo in os.listdir(BASE_DIR):
+            if archivo.lower() == "umbrales_sic.json":
+                ruta_real = os.path.join(BASE_DIR, archivo)
+                break
+    if not os.path.exists(ruta_real):
+        st.error(f"⚠️ No se encontró 'umbrales_sic.json' en el repositorio ({BASE_DIR}).")
+        return {"DEFAULT": REGLA_NO_MULTABLE_DEFECTO}
+    try:
+        with open(ruta_real, "r", encoding="utf-8-sig") as f:
             return json.load(f)
-    return {}
+    except Exception as e:
+        st.error(f"⚠️ Error de sintaxis en 'umbrales_sic.json': {e}")
+        return {"DEFAULT": REGLA_NO_MULTABLE_DEFECTO}
 
 def _evaluar_kpi_sic(grupo, indicador, valor_raw, umbrales_dict):
     val = _parsear_valor_numerico_sic(valor_raw)
-
     ind_norm = _normalizar_texto_sic(indicador)
     grp_norm = _normalizar_texto_sic(grupo)
 
-    # Construir lista de pares (patron_normalizado, regla) ordenada del patrón más largo al más corto
+    # Construir lista de patrones (más específicos/largos primero)
     patrones = []
     for k, regla_cfg in umbrales_dict.items():
-        if k == "DEFAULT":
+        if k == "DEFAULT" or not isinstance(regla_cfg, dict):
             continue
-        patrones.append((_normalizar_texto_sic(k), regla_cfg))
+        k_norm = _normalizar_texto_sic(k)
+        patrones.append((k_norm, regla_cfg))
         for al in regla_cfg.get("alias", []):
             patrones.append((_normalizar_texto_sic(al), regla_cfg))
+        for al_resp in ALIAS_RESPALDO_SIC.get(k_norm, []):
+            patrones.append((_normalizar_texto_sic(al_resp), regla_cfg))
 
     patrones.sort(key=lambda x: len(x[0]), reverse=True)
 
@@ -667,12 +709,16 @@ def _evaluar_kpi_sic(grupo, indicador, valor_raw, umbrales_dict):
                 regla = regla_cfg
                 break
 
+    # 3. Si no está en la lista multable, aplicar regla DEFAULT (No Multable, 95% Verde / <95% Alerta)
     if regla is None:
-        return "⚪ Sin regla", "", "No definido", 0.0
+        regla = umbrales_dict.get("DEFAULT", REGLA_NO_MULTABLE_DEFECTO)
 
-    meta_verde = str(regla.get("meta_verde", ""))
+    es_multable = bool(regla.get("multable", False))
+    tipo_txt = "⚖️ Multable" if es_multable else "ℹ️ No Multable"
+    meta_verde = str(regla.get("meta_verde", "u >= 95%"))
+
     if val is None:
-        return "⚪ Sin dato", "", meta_verde, 0.0
+        return "⚪ Sin dato", "", meta_verde, 0.0, tipo_txt
 
     estilos = {
         "VERDE": ("🟢 Cumple", "background-color: rgba(16, 185, 129, 0.28); color: #34D399; font-weight: bold;"),
@@ -693,12 +739,12 @@ def _evaluar_kpi_sic(grupo, indicador, valor_raw, umbrales_dict):
 
         if cumple_min and cumple_max:
             nivel = str(tramo.get("nivel", "VERDE")).upper()
-            utm = float(tramo.get("utm", 0.0))
+            utm = float(tramo.get("utm", 0.0)) if es_multable else 0.0
             etq_tramo = str(tramo.get("etiqueta", meta_verde))
             estado_txt, css_txt = estilos.get(nivel, ("⚪ Sin dato", ""))
-            return estado_txt, css_txt, etq_tramo, utm
+            return estado_txt, css_txt, etq_tramo, utm, tipo_txt
 
-    return "⚪ Fuera de rango", "", meta_verde, 0.0
+    return "⚪ Fuera de rango", "", meta_verde, 0.0, tipo_txt
 
 @st.cache_data(ttl=600)
 def cargar_datos_niveles_servicio(nombre_hoja="NIVELES DE SERVICIO"):
@@ -722,7 +768,6 @@ def cargar_datos_niveles_servicio(nombre_hoja="NIVELES DE SERVICIO"):
     if not filas_raw or len(filas_raw) < 2:
         return pd.DataFrame(), []
 
-    # 1. Buscar automáticamente la fila donde aparecen GRUPO e INDICADOR
     idx_header = None
     for i, fila in enumerate(filas_raw[:15]):
         fila_up = [str(c).strip().upper() for c in fila]
@@ -742,7 +787,6 @@ def cargar_datos_niveles_servicio(nombre_hoja="NIVELES DE SERVICIO"):
 
     fila_enc = [_normalizar_encabezado_mes_sic(c) for c in filas_raw[idx_header]]
 
-    # 2. Si hay una fila superior con años (ej. 2024, 2025, 2026 combinados), propagarlos
     fila_anios = [""] * len(fila_enc)
     if idx_header > 0:
         anio_actual = ""
@@ -1309,7 +1353,7 @@ with tab_resumen_amb:
             if df_sic.empty or not meses_sic:
                 st.warning("La hoja 'NIVELES DE SERVICIO' se conectó correctamente, pero no se encontraron columnas de meses o registros.")
             else:
-                f_sic1, f_sic2, f_sic3 = st.columns(3)
+                f_sic1, f_sic2, f_sic3, f_sic4 = st.columns(4)
                 with f_sic1:
                     meses_sic_opciones = meses_sic[::-1]
                     mes_sic_sel = st.selectbox(
@@ -1328,9 +1372,16 @@ with tab_resumen_amb:
                     )
 
                 with f_sic3:
+                    tipo_sic_sel = st.selectbox(
+                        "⚖️ Tipo de Indicador:",
+                        ["TODOS", "⚖️ Multable", "ℹ️ No Multable"],
+                        key="tipo_niveles_servicio"
+                    )
+
+                with f_sic4:
                     estado_sic_sel = st.selectbox(
-                        "🚦 Filtrar por Cumplimiento:",
-                        ["TODOS", "🟢 Cumple", "🟡 Alerta", "🔴 Incumple", "⚪ Sin dato", "⚪ Sin regla"],
+                        "🚦 Cumplimiento:",
+                        ["TODOS", "🟢 Cumple", "🟡 Alerta", "🔴 Incumple", "⚪ Sin dato"],
                         key="estado_niveles_servicio"
                     )
 
@@ -1345,11 +1396,14 @@ with tab_resumen_amb:
                     _evaluar_kpi_sic(grp, ind, val, umbrales_sic)
                     for grp, ind, val in zip(df_sic_vista["GRUPO"], df_sic_vista["INDICADOR"], df_sic_vista[mes_sic_sel])
                 ]
+                df_sic_vista["Tipo"] = [e[4] for e in evaluaciones]
                 df_sic_vista["Tramo Evaluado"] = [e[2] for e in evaluaciones]
                 df_sic_vista["Multa Tramo (UTM)"] = [e[3] for e in evaluaciones]
                 df_sic_vista["Estado"] = [e[0] for e in evaluaciones]
                 df_sic_vista["_estilo"] = [e[1] for e in evaluaciones]
 
+                if tipo_sic_sel != "TODOS":
+                    df_sic_vista = df_sic_vista[df_sic_vista["Tipo"] == tipo_sic_sel].copy()
                 if estado_sic_sel != "TODOS":
                     df_sic_vista = df_sic_vista[df_sic_vista["Estado"] == estado_sic_sel].copy()
 
@@ -1370,7 +1424,10 @@ with tab_resumen_amb:
                 st.subheader(f"📋 Detalle de Indicadores SIC-NS ({mes_sic_sel})")
                 estilos_lista = df_sic_vista["_estilo"].tolist()
                 df_sic_tabla = df_sic_vista.drop(columns=["_estilo"], errors="ignore").reset_index(drop=True)
-                df_sic_tabla["Multa Tramo (UTM)"] = df_sic_tabla["Multa Tramo (UTM)"].apply(lambda x: f"{x:g} UTM")
+                df_sic_tabla["Multa Tramo (UTM)"] = [
+                    f"{utm:g} UTM" if tipo == "⚖️ Multable" else "No aplica"
+                    for utm, tipo in zip(df_sic_tabla["Multa Tramo (UTM)"], df_sic_tabla["Tipo"])
+                ]
 
                 def _pintar_celdas_sic(df_in):
                     df_styles = pd.DataFrame("", index=df_in.index, columns=df_in.columns)
