@@ -27,6 +27,7 @@ ID_EXTINTORES = "1dvGof6Q2ftsnqvJ3X04U8D4MZTbox8j4E2T6xJcPBTw"            # <---
 ID_MULTAS = "1A3osOqlI6w05vYLeos4WiEL7hJkYqJW-EjIhzVuxzZg"                    # <--- ID MULTAS AQUÍ
 ID_CORRESPONDENCIA = "17ql7AXNTGxXkzyv7GaFHPNDQiJ57SMBX"  # <--- ID CORRESPONDENCIA AQUÍ
 ID_RESUMEN_AMB = "10vBXajbTph0M9IDJhbd32-0hRCE12gzWH1QSjFEA26M"          # <--- ID RESUMEN AMB AQUÍ
+ID_CALIDAD_SERVICIO = "1e4hVAp2Jg3V2VVdKK7T9UtHYRepQ16gHmEQ5-RT-FOg"  # <--- ID CALIDAD DE SERVICIO AQUÍ
 
 # ==========================================
 # RUTAS, AUTENTICACIÓN CLOUD/LOCAL Y LOGOS
@@ -837,6 +838,255 @@ def cargar_datos_niveles_servicio(nombre_hoja="NIVELES DE SERVICIO"):
 
     return df, cols_meses
 
+# --- 6. FISCALIZACIÓN CALIDAD DE SERVICIO ---
+TEMP_MIN_RSO = 19.0    # °C mínimo aceptable
+TEMP_MAX_RSO = 24.0    # °C máximo aceptable
+MAX_ESPERA_PMR = 15.0  # minutos máximos de espera PMR
+MAX_DB_MUSICA = 65.0   # dB máximo música ambiental
+MAX_DB_AVISOS = 80.0   # dB máximo avisos PAS
+
+CATALOGO_SERVICIOS_CALIDAD = [
+    "Aseo",
+    "Señalización",
+    "Conteo de Carros",
+    "Transporte de equipajes",
+    "Vigilancia",
+    "CCTV",
+    "Buses (frecuencia)",
+    "Entretenimiento",
+    "Medición WIFI",
+    "Enchufes de Carga",
+    "Asistencia PMR",
+    "Estacionamiento",
+    "Procesamiento Pasajeros / Equipaje",
+    "Sala Cuna y Jardín Infantil",
+    "Medición de Temperatura",
+]
+
+COL_CAL_MARCA = "Marca temporal"
+COL_CAL_FECHA = "Fecha Fiscalización"
+COL_CAL_FISCALIZADOR = "Fiscalizador"
+COL_CAL_SECTOR = "Sector fiscalizado"
+COL_CAL_ESPIGON = "Espigón"
+COL_CAL_DETALLE = "Detalle recinto / equipamiento / servicio"
+COL_CAL_TIPO = "Tipo de inspección/fiscalización"
+COL_CAL_SERVICIO = "Seleccione el servicio a fiscalizar"
+COL_CAL_FOTO = "Registro fotográfico de la observación"
+
+COLS_EXCLUIR_EVAL_CALIDAD = {
+    COL_CAL_MARCA, COL_CAL_FECHA, "Hora", COL_CAL_FISCALIZADOR, COL_CAL_SECTOR,
+    COL_CAL_ESPIGON, COL_CAL_DETALLE, COL_CAL_TIPO, COL_CAL_SERVICIO,
+    "CCTV - Tipo de Fiscalización",
+    "Recorrido / Línea y Parada: Identificación del trayecto y paradero",
+    "Hora paso Bus 1:", "Hora paso Bus 2:", "Subservicio:",
+    "Datos de vuelo: Compañía, N° de vuelo, Puerta, Arribo/Salida.",
+    "Hora programada", "Hora de solicitud",
+    "Hora de llegada del pasajero al punto de encuentro",
+    "Hora de inicio de atención", "Hora de término de atención",
+    "Aerolínea: Nombre de la compañía.", "Tipo de puesto",
+    "Equipo afectado y falla observada: Ej. balanza, cinta, lector, monitor.",
+    "1era Medición", "2da Medición", "3era Medición", COL_CAL_FOTO,
+}
+
+def _to_num_calidad(val):
+    if pd.isna(val):
+        return None
+    s = str(val).strip()
+    if not s or s.upper() in ["NAN", "NONE", "-", "N/A"]:
+        return None
+    try:
+        return float(s.replace(",", "."))
+    except ValueError:
+        return None
+
+def _minutos_entre_calidad(hora_ini, hora_fin):
+    if pd.isna(hora_ini) or pd.isna(hora_fin):
+        return None
+    s1, s2 = str(hora_ini).strip(), str(hora_fin).strip()
+    if not s1 or not s2:
+        return None
+    try:
+        t1 = pd.to_datetime(s1).time()
+        t2 = pd.to_datetime(s2).time()
+        m1 = t1.hour * 60 + t1.minute + t1.second / 60.0
+        m2 = t2.hour * 60 + t2.minute + t2.second / 60.0
+        diff = m2 - m1
+        return diff + 1440.0 if diff < 0 else diff
+    except Exception:
+        return None
+
+def _evaluar_fila_calidad(row, cols_chequeo):
+    servicio = str(row.get(COL_CAL_SERVICIO, "")).strip()
+
+    # 1. Evaluación cualitativa general (Cumple / No cumple)
+    for col in cols_chequeo:
+        val = row.get(col)
+        if pd.notna(val):
+            txt = str(val).strip().lower()
+            if txt in {"no cumple", "incumple", "no", "deficiente"}:
+                return True
+
+    # 2. Conteo de Carros
+    if servicio == "Conteo de Carros":
+        disp = _to_num_calidad(row.get("Carros disponibles: Cantidad total observada en el punto."))
+        defec = _to_num_calidad(row.get("Carros defectuosos: Cantidad con fallas (frenos, ruedas, estructura)."))
+        if (disp is not None and disp == 0) or (defec is not None and defec > 0):
+            return True
+
+    # 3. Vigilancia (Dotación)
+    if servicio == "Vigilancia":
+        dot_ex = _to_num_calidad(row.get("Dotación exigida: N° de guardias según programa/RSO."))
+        dot_ob = _to_num_calidad(row.get("Dotación observada: N° de guardias presentes en el puesto."))
+        if dot_ex is not None and dot_ob is not None and dot_ob < dot_ex:
+            return True
+
+    # 4. Buses (frecuencia según rango horario RSO)
+    if servicio == "Buses (frecuencia)":
+        h1 = row.get("Hora paso Bus 1:")
+        h2 = row.get("Hora paso Bus 2:")
+        espera_bus = _minutos_entre_calidad(h1, h2)
+        if espera_bus is not None:
+            try:
+                hora_h1 = pd.to_datetime(str(h1).strip()).hour
+                limite = 10.0 if 5 <= hora_h1 < 23 else 45.0
+                if espera_bus > limite:
+                    return True
+            except Exception:
+                pass
+
+    # 5. Entretenimiento (Decibeles RSO)
+    if servicio == "Entretenimiento":
+        db_mus = _to_num_calidad(row.get("(Música) Medición de música ambiental en dB (máx. 65 dB RSO)."))
+        db_avi = _to_num_calidad(row.get("(Música) Medición de avisos en dB (máx. 80 dB RSO)."))
+        if (db_mus is not None and db_mus > MAX_DB_MUSICA) or (db_avi is not None and db_avi > MAX_DB_AVISOS):
+            return True
+
+    # 6. Enchufes de Carga
+    if servicio == "Enchufes de Carga":
+        rev = _to_num_calidad(row.get("Cantidad de enchufes revisados: N° total testeado en el módulo/sector."))
+        op = _to_num_calidad(row.get("Cantidad de enchufes operativos: N° que entrega carga efectiva."))
+        if rev is not None and op is not None and op < rev:
+            return True
+
+    # 7. Asistencia PMR (Tiempo de espera)
+    if servicio == "Asistencia PMR":
+        espera_pmr = _minutos_entre_calidad(
+            row.get("Hora de llegada del pasajero al punto de encuentro"),
+            row.get("Hora de inicio de atención"),
+        )
+        if espera_pmr is not None and espera_pmr > MAX_ESPERA_PMR:
+            return True
+
+    # 8. Procesamiento Pasajeros / Equipaje
+    if servicio.startswith("Procesamiento Pasajeros"):
+        falla = _to_num_calidad(row.get("Puestos con falla técnica N°:"))
+        if falla is not None and falla > 0:
+            return True
+
+    # 9. Medición de Temperatura (promedio de 3 mediciones)
+    if servicio == "Medición de Temperatura":
+        meds = [
+            _to_num_calidad(row.get("1era Medición")),
+            _to_num_calidad(row.get("2da Medición")),
+            _to_num_calidad(row.get("3era Medición")),
+        ]
+        meds_ok = [m for m in meds if m is not None]
+        if meds_ok:
+            prom_temp = sum(meds_ok) / len(meds_ok)
+            if prom_temp < TEMP_MIN_RSO or prom_temp > TEMP_MAX_RSO:
+                return True
+
+    return False
+
+@st.cache_data(ttl=600)
+def cargar_datos_calidad_servicio():
+    if not ID_CALIDAD_SERVICIO or ID_CALIDAD_SERVICIO == "PEGAR_ID_GOOGLE_SHEET_CALIDAD_AQUI":
+        return pd.DataFrame()
+
+    gc = _obtener_cliente_gspread()
+    sh = gc.open_by_key(ID_CALIDAD_SERVICIO)
+    try:
+        worksheet = sh.worksheet("Respuestas de formulario 1")
+    except Exception:
+        worksheet = sh.get_worksheet(0)
+
+    datos_crudos = worksheet.get_all_values()
+    if not datos_crudos or len(datos_crudos) < 2:
+        return pd.DataFrame()
+
+    encabezados_limpios = []
+    vistos = {}
+    for enc in datos_crudos[0]:
+        enc_str = str(enc).strip()
+        if enc_str in vistos:
+            vistos[enc_str] += 1
+            encabezados_limpios.append(f"{enc_str} ({vistos[enc_str]})")
+        else:
+            vistos[enc_str] = 0
+            encabezados_limpios.append(enc_str)
+
+    df = pd.DataFrame(datos_crudos[1:], columns=encabezados_limpios)
+    df = df[df.apply(lambda row: any(str(v).strip() != "" for v in row), axis=1)].reset_index(drop=True)
+    if df.empty:
+        return df
+
+    # Fecha: prioriza "Fecha Fiscalización" y respalda con "Marca temporal"
+    f_manual = (
+        pd.to_datetime(
+            df[COL_CAL_FECHA].astype(str).str.strip().str.split(" ").str[0].str.replace("/", "-"),
+            dayfirst=True,
+            errors="coerce",
+        )
+        if COL_CAL_FECHA in df.columns
+        else pd.Series(pd.NaT, index=df.index)
+    )
+    f_marca = (
+        pd.to_datetime(
+            df[COL_CAL_MARCA].astype(str).str.strip().str.split(" ").str[0].str.replace("/", "-"),
+            dayfirst=True,
+            errors="coerce",
+        )
+        if COL_CAL_MARCA in df.columns
+        else pd.Series(pd.NaT, index=df.index)
+    )
+    df["Fecha_Filtro"] = f_manual.fillna(f_marca)
+    df["_fecha_solo"] = df["Fecha_Filtro"].dt.date
+
+    # Limpieza de columnas clave
+    for col in [COL_CAL_SERVICIO, COL_CAL_SECTOR, COL_CAL_ESPIGON, COL_CAL_FISCALIZADOR]:
+        if col in df.columns:
+            df[col] = df[col].replace("", "Sin especificar").fillna("Sin especificar").astype(str).str.strip()
+        else:
+            df[col] = "Sin especificar"
+
+    # Excluir sección de respaldo fotográfico si llegara seleccionada como servicio
+    df = df[df[COL_CAL_SERVICIO].str.lower() != "registro fiscalización"].reset_index(drop=True)
+    if df.empty:
+        return df
+
+    # Sector combinado para mayor precisión en hallazgos
+    df["_sector_completo"] = df.apply(
+        lambda r: f"{r[COL_CAL_SECTOR]} ({r[COL_CAL_ESPIGON]})"
+        if r[COL_CAL_ESPIGON] not in {"Sin especificar", "N/A", "nan", ""}
+        else r[COL_CAL_SECTOR],
+        axis=1,
+    )
+
+    # Evaluación automática de cumplimiento por fila
+    cols_chequeo = [
+        c for c in df.columns
+        if c not in COLS_EXCLUIR_EVAL_CALIDAD and not c.startswith("_") and c not in {"Fecha_Filtro", "ID_Pantalla"}
+    ]
+    df["_incumple"] = df.apply(lambda r: _evaluar_fila_calidad(r, cols_chequeo), axis=1)
+    df["_cumple"] = ~df["_incumple"]
+    df["Estado_Calidad"] = df["_incumple"].map({True: "NO CUMPLE", False: "CUMPLE"})
+    df["ID_Pantalla"] = [
+        f"CAL-{str(i + 1).zfill(3)} | {serv}"
+        for i, serv in enumerate(df[COL_CAL_SERVICIO])
+    ]
+
+    return df
+
 # ==========================================
 # FUNCIONES GENERADORAS DE INFORMES WORD
 # ==========================================
@@ -1029,11 +1279,51 @@ def generar_informe_word_resumen_pax(periodo_sel, df_resumen, tot_dom, tot_int, 
     buffer.seek(0)
     return buffer
 
+def generar_informe_word_calidad(fila):
+    doc = _crear_documento_base('Informe de Fiscalización de Calidad de Servicio - AIF Aeropuerto AMB.')
+
+    _agregar_titulo_seccion(doc, '1. Antecedentes Generales')
+    fecha_txt = str(fila.get(COL_CAL_FECHA, '') or fila.get(COL_CAL_MARCA, 'N/A')).strip()
+    hora_txt = str(fila.get('Hora', '')).strip()
+    _agregar_tabla_antecedentes(doc, [
+        ("ID de Registro", fila.get('ID_Pantalla', 'N/A')),
+        ("Fecha y Hora", f"{fecha_txt} {hora_txt}".strip()),
+        ("Inspector AIF", fila.get(COL_CAL_FISCALIZADOR, 'N/A')),
+        ("Servicio", fila.get(COL_CAL_SERVICIO, 'N/A')),
+    ])
+
+    _agregar_titulo_seccion(doc, '2. Detalle del Hallazgo y Evidencia')
+    tabla2 = doc.add_table(rows=1, cols=2)
+    tabla2.style = 'Table Grid'
+    tabla2.autofit = False
+    tabla2.cell(0, 0).width = Cm(7.62)
+    tabla2.cell(0, 1).width = Cm(7.62)
+
+    _agregar_bloque_campos(tabla2.cell(0, 0), [
+        ("UBICACIÓN Y CONTEXTO", [
+            ("Sector / Espigón", f"{fila.get(COL_CAL_SECTOR, 'N/A')} / {fila.get(COL_CAL_ESPIGON, 'N/A')}"),
+            ("Tipo Inspección", fila.get(COL_CAL_TIPO, 'N/A')),
+            ("Recinto / Equipo", fila.get(COL_CAL_DETALLE, 'N/A')),
+        ]),
+        ("RESULTADO DE FISCALIZACIÓN", [
+            ("Estado Global", fila.get('Estado_Calidad', 'N/A')),
+        ]),
+    ])
+
+    fotos_raw = fila.get(COL_CAL_FOTO, '')
+    _insertar_evidencia_fotografica(tabla2.cell(0, 1), fotos_raw)
+
+    buffer = io.BytesIO()
+    doc.save(buffer)
+    buffer.seek(0)
+    return buffer
+
 # ==========================================
 # CREACIÓN DE MÓDULOS PRINCIPALES (RESUMEN AMB PRIMERO)
 # ==========================================
-tab_resumen_amb, tab_paco, tab_extintores, tab_multas, tab_correspondencia = st.tabs([
+tab_resumen_amb, tab_calidad, tab_paco, tab_extintores, tab_multas, tab_correspondencia = st.tabs([
     "📊 Resumen AMB",
+    "⭐ Fiscalización Calidad de Servicio",
     "✈️ Fiscalización PACO",
     "🧯 Fiscalización de Extintores",
     "⚖️ Control Multas AMB",
@@ -1480,6 +1770,247 @@ with tab_resumen_amb:
 
         except Exception as e:
             st.error(f"Error en el módulo Niveles de Servicio (SIC-NS): {e}")
+
+# ==========================================
+# MÓDULO 2: FISCALIZACIÓN CALIDAD DE SERVICIO
+# ==========================================
+with tab_calidad:
+    st.header("⭐ Fiscalización de Calidad de Servicio")
+    try:
+        if not ID_CALIDAD_SERVICIO or ID_CALIDAD_SERVICIO == "PEGAR_ID_GOOGLE_SHEET_CALIDAD_AQUI":
+            st.warning("⚠️ Falta configurar `ID_CALIDAD_SERVICIO` al inicio de `app.py` con el ID de tu Google Sheets de Calidad de Servicio.")
+        else:
+            df_cal = cargar_datos_calidad_servicio()
+
+            if df_cal.empty:
+                st.warning("La base de Calidad de Servicio se conectó correctamente, pero actualmente no tiene registros.")
+            else:
+                hoy_chile_cal = pd.Timestamp.now(tz='America/Santiago').date()
+                hoy_str_cal = hoy_chile_cal.strftime('%Y-%m-%d')
+
+                # --- FILTROS ---
+                fc1, fc2, fc3 = st.columns(3)
+                fechas_ok_cal = df_cal["_fecha_solo"].dropna()
+                with fc1:
+                    if not fechas_ok_cal.empty:
+                        min_f_cal, max_f_cal = fechas_ok_cal.min(), fechas_ok_cal.max()
+                        rango_cal = st.date_input(
+                            "📅 Rango de fechas:",
+                            value=(min_f_cal, max_f_cal),
+                            min_value=min_f_cal,
+                            max_value=max_f_cal,
+                            key="rango_calidad"
+                        )
+                    else:
+                        rango_cal = None
+                with fc2:
+                    serv_cal_sel = st.multiselect(
+                        "🛠️ Filtrar por Servicio:",
+                        sorted(df_cal[COL_CAL_SERVICIO].unique().tolist()),
+                        key="serv_calidad"
+                    )
+                with fc3:
+                    sec_cal_sel = st.multiselect(
+                        "📍 Filtrar por Sector:",
+                        sorted(df_cal[COL_CAL_SECTOR].unique().tolist()),
+                        key="sec_calidad"
+                    )
+
+                df_cal_f = df_cal.copy()
+                if isinstance(rango_cal, tuple) and len(rango_cal) == 2:
+                    df_cal_f = df_cal_f[
+                        (df_cal_f["_fecha_solo"] >= rango_cal[0]) & (df_cal_f["_fecha_solo"] <= rango_cal[1])
+                    ]
+                if serv_cal_sel:
+                    df_cal_f = df_cal_f[df_cal_f[COL_CAL_SERVICIO].isin(serv_cal_sel)]
+                if sec_cal_sel:
+                    df_cal_f = df_cal_f[df_cal_f[COL_CAL_SECTOR].isin(sec_cal_sel)]
+
+                # --- KPIs PRINCIPALES ---
+                total_cal = len(df_cal_f)
+                hoy_cal = int((df_cal["_fecha_solo"] == hoy_chile_cal).sum())
+                cumplimiento_cal = (df_cal_f["_cumple"].mean() * 100.0) if total_cal > 0 else 0.0
+
+                df_cal_inc = df_cal_f[df_cal_f["_incumple"]].copy()
+                if not df_cal_inc.empty:
+                    top_sec_cal = df_cal_inc["_sector_completo"].value_counts()
+                    peor_sector_cal = top_sec_cal.index[0]
+                    peor_sector_cal_n = int(top_sec_cal.iloc[0])
+                else:
+                    peor_sector_cal = "Sin incumplimientos"
+                    peor_sector_cal_n = 0
+
+                kc1, kc2, kc3, kc4 = st.columns(4)
+                kc1.metric("📋 Total de Fiscalizaciones", f"{total_cal:,}".replace(",", "."))
+                kc2.metric("📅 Fiscalizaciones Hoy", f"{hoy_cal:,}".replace(",", "."))
+                kc3.metric("✅ Cumplimiento Global", f"{cumplimiento_cal:.1f}%")
+                kc4.metric(
+                    "⚠️ Sector con Mayores Incumplimientos",
+                    peor_sector_cal,
+                    delta=f"{peor_sector_cal_n} incumplimientos" if peor_sector_cal_n > 0 else "0 hallazgos",
+                    delta_color="inverse" if peor_sector_cal_n > 0 else "off",
+                )
+
+                st.divider()
+
+                if df_cal_f.empty:
+                    st.info("No hay registros de Calidad de Servicio para los filtros seleccionados.")
+                else:
+                    # --- GRÁFICOS: KPI POR SERVICIO Y SECTORES CON INCUMPLIMIENTOS ---
+                    g_cal1, g_cal2 = st.columns(2)
+
+                    with g_cal1:
+                        st.subheader("🎯 KPI por Servicio Fiscalizado")
+                        kpi_serv_cal = (
+                            df_cal_f.groupby(COL_CAL_SERVICIO, as_index=False)
+                            .agg(
+                                Total=("_cumple", "count"),
+                                Cumple=("_cumple", "sum"),
+                                Incumple=("_incumple", "sum"),
+                            )
+                        )
+                        kpi_serv_cal["Cumplimiento (%)"] = (
+                            kpi_serv_cal["Cumple"] / kpi_serv_cal["Total"] * 100.0
+                        ).round(1)
+                        kpi_serv_cal = kpi_serv_cal.sort_values("Cumplimiento (%)", ascending=True)
+
+                        fig_serv_cal = px.bar(
+                            kpi_serv_cal,
+                            x="Cumplimiento (%)",
+                            y=COL_CAL_SERVICIO,
+                            orientation="h",
+                            text="Cumplimiento (%)",
+                            color="Cumplimiento (%)",
+                            color_continuous_scale=["#EF4444", "#F59E0B", "#10B981"],
+                            range_color=[0, 100],
+                            hover_data=["Total", "Cumple", "Incumple"],
+                        )
+                        fig_serv_cal.update_traces(texttemplate="%{text:.1f}%", textposition="outside")
+                        fig_serv_cal.update_layout(
+                            xaxis_range=[0, 115],
+                            coloraxis_showscale=False,
+                            yaxis_title="",
+                            margin=dict(l=10, r=20, t=10, b=10),
+                        )
+                        st.plotly_chart(fig_serv_cal, use_container_width=True)
+
+                    with g_cal2:
+                        st.subheader("🚨 Sectores con Mayores Incumplimientos")
+                        if df_cal_inc.empty:
+                            st.success("✅ No se registran incumplimientos en el período seleccionado.")
+                        else:
+                            kpi_sec_cal = (
+                                df_cal_inc.groupby("_sector_completo", as_index=False)
+                                .size()
+                                .rename(columns={"_sector_completo": "Sector", "size": "Incumplimientos"})
+                                .sort_values("Incumplimientos", ascending=True)
+                                .tail(10)
+                            )
+                            fig_sec_cal = px.bar(
+                                kpi_sec_cal,
+                                x="Incumplimientos",
+                                y="Sector",
+                                orientation="h",
+                                text="Incumplimientos",
+                                color_discrete_sequence=["#EF4444"],
+                            )
+                            fig_sec_cal.update_traces(textposition="outside")
+                            fig_sec_cal.update_layout(
+                                yaxis_title="",
+                                margin=dict(l=10, r=20, t=10, b=10),
+                            )
+                            st.plotly_chart(fig_sec_cal, use_container_width=True)
+
+                    st.divider()
+
+                    # --- TABLA DE COBERTURA DE LOS 15 SERVICIOS ---
+                    with st.expander("📊 Ver tabla resumen y cobertura de los 15 servicios"):
+                        base_cat_cal = pd.DataFrame({COL_CAL_SERVICIO: CATALOGO_SERVICIOS_CALIDAD})
+                        resumen_cal_full = base_cat_cal.merge(kpi_serv_cal, on=COL_CAL_SERVICIO, how="outer")
+                        for c_num in ["Total", "Cumple", "Incumple"]:
+                            resumen_cal_full[c_num] = resumen_cal_full[c_num].fillna(0).astype(int)
+                        st.dataframe(
+                            resumen_cal_full.sort_values(["Total", "Cumplimiento (%)"], ascending=[False, True]),
+                            use_container_width=True,
+                            hide_index=True,
+                        )
+
+                    # --- DETALLE DE INCUMPLIMIENTOS Y ANEXO WORD ---
+                    st.subheader(f"🚨 Detalle de Incumplimientos ({len(df_cal_inc)})")
+                    if df_cal_inc.empty:
+                        st.info("No hay hallazgos reprobados para los filtros actuales.")
+                    else:
+                        df_cal_inc_vista = df_cal_inc.copy()
+                        if COL_CAL_FOTO in df_cal_inc_vista.columns:
+                            df_cal_inc_vista["Evidencia"] = df_cal_inc_vista[COL_CAL_FOTO].apply(
+                                lambda s: str(s).split(",")[0].strip() if pd.notna(s) and str(s).strip() else None
+                            )
+                        cols_ver_cal = [
+                            c for c in [
+                                "ID_Pantalla", COL_CAL_FECHA, COL_CAL_FISCALIZADOR,
+                                COL_CAL_SECTOR, COL_CAL_ESPIGON, COL_CAL_SERVICIO,
+                                COL_CAL_DETALLE, "Evidencia"
+                            ] if c in df_cal_inc_vista.columns
+                        ]
+                        st.dataframe(
+                            df_cal_inc_vista[cols_ver_cal],
+                            use_container_width=True,
+                            hide_index=True,
+                            column_config={
+                                "Evidencia": st.column_config.LinkColumn("Evidencia Fotográfica", display_text="Ver Fotografía 📷")
+                            },
+                        )
+
+                        col_w_cal1, col_w_cal2 = st.columns([2, 1])
+                        with col_w_cal1:
+                            reg_cal_sel = st.selectbox(
+                                "📄 Seleccione un incumplimiento para generar Anexo Word (Formato AMB):",
+                                df_cal_inc["ID_Pantalla"].tolist(),
+                                key="sel_word_calidad"
+                            )
+                        with col_w_cal2:
+                            st.write("")
+                            if reg_cal_sel:
+                                fila_cal = df_cal_inc[df_cal_inc["ID_Pantalla"] == reg_cal_sel].iloc[0]
+                                buf_word_cal = generar_informe_word_calidad(fila_cal)
+                                st.download_button(
+                                    label="Descargar Informe Word (.docx)",
+                                    data=buf_word_cal,
+                                    file_name=f"Informe_Calidad_{reg_cal_sel.split(' ')[0]}.docx",
+                                    mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                                    use_container_width=True,
+                                    key="btn_word_calidad"
+                                )
+
+                    st.divider()
+
+                    # --- EXPORTACIÓN A EXCEL ---
+                    cols_ocultas_cal = ["Fecha_Filtro", "_fecha_solo", "_sector_completo", "_incumple", "_cumple"]
+                    df_cal_export = df_cal_f.drop(
+                        columns=[c for c in cols_ocultas_cal if c in df_cal_f.columns],
+                        errors="ignore"
+                    )
+                    cols_ord_cal = ["ID_Pantalla", "Estado_Calidad"] + [
+                        c for c in df_cal_export.columns if c not in {"ID_Pantalla", "Estado_Calidad"}
+                    ]
+                    df_cal_export = df_cal_export[cols_ord_cal]
+
+                    buf_excel_cal = io.BytesIO()
+                    with pd.ExcelWriter(buf_excel_cal, engine="openpyxl") as writer:
+                        df_cal_export.to_excel(writer, index=False, sheet_name="Calidad_Servicio")
+                    buf_excel_cal.seek(0)
+
+                    st.download_button(
+                        label=f"📥 Descargar Base Calidad de Servicio Filtrada (Excel — {len(df_cal_export)} registros)",
+                        data=buf_excel_cal,
+                        file_name=f"Fiscalizacion_Calidad_Servicio_{hoy_str_cal}.xlsx",
+                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        use_container_width=True,
+                        key="btn_excel_calidad"
+                    )
+
+    except Exception as e:
+        st.error(f"Error en el módulo Fiscalización de Calidad de Servicio: {e}")
 
 # ==========================================
 # MÓDULO 2: FISCALIZACIÓN PACO
